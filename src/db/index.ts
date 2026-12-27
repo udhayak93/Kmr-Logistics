@@ -9,11 +9,16 @@ export function getPool(): Pool {
   if (!_pool) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
-      throw new Error("DATABASE_URL environment variable is not set");
+      throw new Error(
+        "DATABASE_URL is required. Configure it in Vercel Project Settings > Environment Variables.",
+      );
     }
+
     _pool = new Pool({
       connectionString,
-      max: 8,
+      // Each serverless instance owns its own pool. Keep this small to avoid
+      // multiplying connections across concurrent Vercel instances.
+      max: 3,
       idleTimeoutMillis: 20000,
       connectionTimeoutMillis: 10000,
     });
