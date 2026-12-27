@@ -21,6 +21,7 @@ import {
   Clock,
   LogOut,
   ChevronRight,
+  ShieldCheck,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { useTheme } from "./ThemeProvider";
@@ -92,14 +93,19 @@ export function AppShell({ children, user }: AppShellProps) {
     }
   };
 
+  const isAdmin = (user.role || "operator") === "admin";
+  const allNavItems: NavItem[] = isAdmin
+    ? [...NAV_ITEMS, { label: "Admin Panel", href: "/admin", icon: ShieldCheck }]
+    : NAV_ITEMS;
+
   const activeItem =
-    NAV_ITEMS.find((item) =>
+    allNavItems.find((item) =>
       item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
     ) || NAV_ITEMS[0];
 
   const renderNavLinks = () => (
     <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Primary Navigation">
-      {NAV_ITEMS.map((item) => {
+      {allNavItems.map((item) => {
         const isActive =
           item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
         const Icon = item.icon;
@@ -124,7 +130,13 @@ export function AppShell({ children, user }: AppShellProps) {
               />
               <span>{item.label}</span>
             </span>
-            {isActive && <ChevronRight className="h-3.5 w-3.5 text-[#3478E5] dark:text-[#7AB0FF]" />}
+            {item.href === "/admin" ? (
+              <span className="rounded-full bg-[#12A89A]/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2]">
+                CRUD
+              </span>
+            ) : (
+              isActive && <ChevronRight className="h-3.5 w-3.5 text-[#3478E5] dark:text-[#7AB0FF]" />
+            )}
           </Link>
         );
       })}
