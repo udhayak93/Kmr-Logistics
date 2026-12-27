@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
-import { auth } from "@/lib/auth";
+import { getAuth } from "@/lib/auth";
 import { ensureDatabaseReady } from "@/db/bootstrap";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
@@ -44,7 +46,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const signUpRes = await auth.api.signUpEmail({
+    const signUpRes = await getAuth().api.signUpEmail({
       body: { name, email, password },
     });
 
