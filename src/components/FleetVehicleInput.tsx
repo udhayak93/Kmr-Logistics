@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Search, CheckCircle2, Sparkles, History, Loader2, X } from "lucide-react";
-import { STATE_PREFIXES, parseVehicleNumber } from "@/lib/vehicle";
+import { QrCode, ChevronDown, CheckCircle2, Sparkles, History, Loader2 } from "lucide-react";
+import {
+  STATE_PREFIXES,
+  parsePartialVehicleInput,
+  parseVehicleNumber,
+} from "@/lib/vehicle";
 import { animatePanelIn } from "@/lib/gsap-utils";
 import { formatISTDate } from "@/lib/ist";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
@@ -40,6 +44,16 @@ interface FleetVehicleInputProps {
   compact?: boolean;
 }
 
+function buildTextFromProps(
+  stateCode: string,
+  rtoCode: string,
+  seriesCode: string,
+  lastFour: string
+): string {
+  const tail = [rtoCode, seriesCode, lastFour].filter(Boolean).join(" ");
+  return tail ? `${stateCode} ${tail}` : stateCode;
+}
+
 export function FleetVehicleInput({
   stateCode,
   rtoCode,
@@ -49,28 +63,49 @@ export function FleetVehicleInput({
   onSelectSuggestion,
   selectedVehicle = null,
   lookupEnabled = true,
-  compact = false,
 }: FleetVehicleInputProps) {
-  const rtoRef = useRef<HTMLInputElement | null>(null);
-  const seriesRef = useRef<HTMLInputElement | null>(null);
-  const lastFourRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const [quickQuery, setQuickQuery] = useState("");
+  const [rawText, setRawText] = useState(() =>
+    buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour)
+  );
   const [suggestions, setSuggestions] = useState<VehicleSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const activeSearchTerm = lookupEnabled
-    ? quickQuery.trim() || (lastFour.length >= 2 ? lastFour : "")
-    : "";
+  // Sync display text only when parent selects a vehicle, opens an existing record, or resets the form
+  const propFormatted = buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour);
+  const [lastSelectedId, setLastSelectedId] = useState<string | null>(selectedVehicle?.id ?? null);
+  const [hadParts, setHadParts] = useState(Boolean(rtoCode || seriesCode || lastFour));
 
+  if ((selectedVehicle?.id ?? null) !== lastSelectedId) {
+    setLastSelectedId(selectedVehicle?.id ?? null);
+    if (selectedVehicle) {
+      setRawText(selectedVehicle.vehicleNumberFormatted);
+    }
+  }
+
+  const hasPartsNow = Boolean(rtoCode || seriesCode || lastFour);
+  if (hadParts && !hasPartsNow) {
+    setHadParts(false);
+    setRawText(stateCode);
+  } else if (!hadParts && hasPartsNow) {
+    setHadParts(true);
+    if (rtoCode && lastFour.length === 4) {
+      setRawText(propFormatted);
+    }
+  }
+
+  // Trigger instant FleetGate lookup when user types digits or partial plate beyond bare state code
   useEffect(() => {
     if (!lookupEnabled) return;
-    const clean = activeSearchTerm.replace(/[^A-Za-z0-9]/g, "");
-    if (clean.length < 2) {
+    const clean = rawText.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const isBareState = STATE_PREFIXES.some((s) => s.code === clean);
+
+    if (clean.length < 2 || isBareState) {
       const t = setTimeout(() => {
         setSuggestions([]);
         setDropdownOpen(false);
@@ -78,19 +113,18 @@ export function FleetVehicleInput({
       return () => clearTimeout(t);
     }
 
-    if (
-      selectedVehicle &&
-      !quickQuery &&
-      selectedVehicle.lastFour === lastFour &&
-      selectedVehicle.rtoCode === rtoCode
-    ) {
+    if (selectedVehicle && clean === selectedVehicle.vehicleNumberNormalized) {
       return;
     }
 
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/vehicles/suggest?q=${encodeURIComponent(clean)}`);
+        const res = await fetch(
+          `/api/vehicles/suggest?q=${encodeURIComponent(clean)}&state=${encodeURIComponent(
+            stateCode
+          )}`
+        );
         if (res.ok) {
           const data = await res.json();
           const list: VehicleSuggestion[] = data.suggestions || [];
@@ -104,7 +138,7 @@ export function FleetVehicleInput({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [lookupEnabled, activeSearchTerm, lastFour, rtoCode, quickQuery, selectedVehicle]);
+  }, [lookupEnabled, rawText, stateCode, selectedVehicle]);
 
   useEffect(() => {
     if (dropdownOpen && dropdownRef.current) {
@@ -122,28 +156,58 @@ export function FleetVehicleInput({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
+  const handleStateChange = (nextState: string) => {
+    const cleaned = rawText.toUpperCase().trimStart();
+    const matchedPrefix = STATE_PREFIXES.find((s) =>
+      cleaned.startsWith(s.code)
+    )?.code;
+    const rest = matchedPrefix ? cleaned.slice(matchedPrefix.length).trimStart() : cleaned;
+    const nextText = rest ? `${nextState} ${rest}` : nextState;
+    setRawText(nextText);
+    const parsed = parsePartialVehicleInput(nextText, nextState);
+    onChangeParts({
+      stateCode: nextState,
+      rtoCode: parsed.rtoCode,
+      seriesCode: parsed.seriesCode,
+      lastFour: parsed.lastFour,
+    });
+    inputRef.current?.focus();
+  };
+
+  const handleTextChange = (val: string) => {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9\s-]/g, "");
+    setRawText(upper);
+
+    const parsed = parsePartialVehicleInput(upper, stateCode);
+    const matchedKnownState = STATE_PREFIXES.find((s) => s.code === parsed.stateCode)?.code;
+    onChangeParts({
+      stateCode: matchedKnownState || stateCode,
+      rtoCode: parsed.rtoCode,
+      seriesCode: parsed.seriesCode,
+      lastFour: parsed.lastFour,
+    });
+  };
+
+  const handleBlur = () => {
+    const full = parseVehicleNumber(rawText, stateCode);
+    if (full) {
+      setRawText(full.formatted);
+      onChangeParts({
+        stateCode: full.stateCode,
+        rtoCode: full.rtoCode,
+        seriesCode: full.seriesCode,
+        lastFour: full.lastFour,
+      });
+    }
+  };
+
   const handleSelect = (v: VehicleSuggestion) => {
-    setQuickQuery("");
+    setRawText(v.vehicleNumberFormatted);
     setDropdownOpen(false);
     onSelectSuggestion?.(v);
   };
 
-  const handleSmartPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData.getData("text");
-    const parsed = parseVehicleNumber(pasted);
-    if (parsed) {
-      e.preventDefault();
-      onChangeParts({
-        stateCode: parsed.stateCode,
-        rtoCode: parsed.rtoCode,
-        seriesCode: parsed.seriesCode,
-        lastFour: parsed.lastFour,
-      });
-      lastFourRef.current?.focus();
-    }
-  };
-
-  const handleSuggestionKeys = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!dropdownOpen || suggestions.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -160,187 +224,79 @@ export function FleetVehicleInput({
     }
   };
 
-  const previewPlate = [stateCode, rtoCode, seriesCode, lastFour].filter(Boolean).join(" ");
+  const isCompletePlate = rtoCode.length >= 1 && lastFour.length === 4;
+  const fullFormatted = buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour);
 
   return (
-    <div ref={containerRef} className="space-y-3 relative">
-      {/* Top Section Header + Quick Lookup */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-            Vehicle Number
-          </label>
-          {lookupEnabled && (
-            <span className="rounded-full border border-[#12A89A]/35 bg-[#12A89A]/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2]">
-              FleetGate Lookup
-            </span>
-          )}
-          {previewPlate && (
-            <div className="hidden md:inline-flex">
-              <VehiclePlateBadge number={previewPlate} />
-            </div>
-          )}
-        </div>
-
+    <div ref={containerRef} className="space-y-2.5 relative">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+          Lorry / Vehicle Number <span className="text-red-500">*</span>
+        </label>
         {lookupEnabled && (
-          <div className="relative w-full sm:w-72">
-            <Search className="h-3.5 w-3.5 text-[#6555D9] dark:text-[#7AB0FF] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={quickQuery}
-              onPaste={handleSmartPaste}
-              onKeyDown={handleSuggestionKeys}
-              onChange={(e) => setQuickQuery(e.target.value.toUpperCase())}
-              placeholder="Search last 4 digits (4567)"
-              className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] pl-8 pr-8 py-1.5 text-xs font-mono font-semibold text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
-              aria-label="Quick search existing vehicle by last 4 digits"
-            />
-            {searching ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6555D9] dark:text-[#A599FF] absolute right-2.5 top-1/2 -translate-y-1/2" />
-            ) : (
-              quickQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickQuery("");
-                    setDropdownOpen(false);
-                  }}
-                  className="text-slate-400 hover:text-[var(--text-primary)] absolute right-2.5 top-1/2 -translate-y-1/2"
-                  aria-label="Clear vehicle search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )
-            )}
-          </div>
+          <span className="text-[11px] font-medium text-[var(--text-muted)]">
+            Type full plate or last 4 digits (e.g. <span className="font-mono">4567</span>)
+          </span>
         )}
       </div>
 
-      {/* FleetGate IND Segmented Plate Bar */}
-      <div
-        className={`rounded-2xl border border-slate-300/90 dark:border-[#24324D] bg-white/85 dark:bg-[#131C31]/90 ${
-          compact ? "p-2.5" : "p-3.5"
-        } shadow-inner transition-all focus-within:border-[#6555D9] focus-within:ring-2 focus-within:ring-[#6555D9]/25`}
-      >
-        <div className="flex items-stretch gap-2 sm:gap-2.5">
-          {/* IND Plate Strip */}
-          {!compact && (
-            <div className="hidden sm:flex flex-col items-center justify-center w-11 rounded-xl bg-gradient-to-b from-[#3478E5] to-[#6555D9] text-white shadow-sm select-none shrink-0">
-              <span className="h-2.5 w-2.5 rounded-full border border-white/80 mb-1 flex items-center justify-center">
-                <span className="h-1 w-1 rounded-full bg-white" />
-              </span>
-              <span className="text-[10px] font-black tracking-widest">IND</span>
-            </div>
-          )}
-
-          {/* 4 Plate Segments */}
-          <div className="flex-1 grid grid-cols-12 gap-2 items-end">
-            {/* State Dropdown */}
-            <div className="col-span-4 sm:col-span-3">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                State
-              </label>
-              <select
-                value={stateCode}
-                onChange={(e) => {
-                  onChangeParts({ stateCode: e.target.value, rtoCode, seriesCode, lastFour });
-                  rtoRef.current?.focus();
-                }}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/80 dark:bg-[#1B2640] px-2.5 py-2.5 text-sm font-mono font-extrabold text-[var(--text-primary)] focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
-                aria-label="State Registration Prefix"
-              >
-                {STATE_PREFIXES.map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* RTO Code */}
-            <div className="col-span-3 sm:col-span-2">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                RTO
-              </label>
-              <input
-                ref={rtoRef}
-                type="text"
-                inputMode="numeric"
-                maxLength={2}
-                value={rtoCode}
-                onPaste={handleSmartPaste}
-                onChange={(e) => {
-                  const val = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 2);
-                  onChangeParts({ stateCode, rtoCode: val, seriesCode, lastFour });
-                  if (val.length === 2) seriesRef.current?.focus();
-                }}
-                placeholder="20"
-                className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/80 dark:bg-[#1B2640] px-2 py-2.5 text-center text-sm sm:text-base font-mono font-extrabold uppercase tracking-wider text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
-                aria-label="RTO District Code"
-              />
-            </div>
-
-            {/* Series Code */}
-            <div className="col-span-5 sm:col-span-3">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Series
-              </label>
-              <input
-                ref={seriesRef}
-                type="text"
-                maxLength={3}
-                value={seriesCode}
-                onPaste={handleSmartPaste}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !seriesCode) {
-                    rtoRef.current?.focus();
-                  } else if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    lastFourRef.current?.focus();
-                  }
-                }}
-                onChange={(e) => {
-                  const val = e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
-                  onChangeParts({ stateCode, rtoCode, seriesCode: val, lastFour });
-                }}
-                placeholder="AB"
-                className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/80 dark:bg-[#1B2640] px-2 py-2.5 text-center text-sm sm:text-base font-mono font-extrabold uppercase tracking-wider text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
-                aria-label="Vehicle Series Letters"
-              />
-            </div>
-
-            {/* Last 4 Digits (Instant Search Trigger) */}
-            <div className="col-span-12 sm:col-span-4">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2] mb-1">
-                {lookupEnabled ? "Last 4 Digits (Lookup)" : "Last 4 Digits"}
-              </label>
-              <input
-                ref={lastFourRef}
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                value={lastFour}
-                onPaste={handleSmartPaste}
-                onFocus={() => {
-                  if (lookupEnabled && suggestions.length > 0) setDropdownOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !lastFour) {
-                    seriesRef.current?.focus();
-                  } else {
-                    handleSuggestionKeys(e);
-                  }
-                }}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/[^0-9]/g, "").slice(0, 4);
-                  onChangeParts({ stateCode, rtoCode, seriesCode, lastFour: val });
-                }}
-                placeholder="4567"
-                className="w-full rounded-xl border border-[#6555D9]/55 bg-slate-50/90 dark:bg-[#1B2640] px-3 py-2.5 text-center text-base sm:text-lg font-mono font-black tracking-[0.22em] text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#12A89A] focus:outline-none focus:ring-2 focus:ring-[#12A89A]/35"
-                aria-label="Last 4 Digits of Vehicle Number"
-              />
-            </div>
+      {/* Single FleetGate Pill Input Box matching reference */}
+      <div className="flex items-stretch rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0D1322] overflow-hidden transition-all focus-within:border-[#6555D9] focus-within:ring-2 focus-within:ring-[#6555D9]/30 shadow-xs">
+        {/* Left State Selector */}
+        <div className="relative flex items-center gap-1.5 pl-3.5 pr-2.5 py-2.5 bg-slate-100/90 dark:bg-[#162038] border-r border-slate-200 dark:border-[#24324D] shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none">
+            STATE
+          </span>
+          <div className="relative flex items-center">
+            <select
+              value={stateCode}
+              onChange={(e) => handleStateChange(e.target.value)}
+              aria-label="State Registration Prefix"
+              className="appearance-none bg-transparent pr-4 text-sm font-black tracking-wide text-[#6555D9] dark:text-[#A599FF] cursor-pointer focus:outline-none"
+            >
+              {STATE_PREFIXES.map((s) => (
+                <option
+                  key={s.code}
+                  value={s.code}
+                  className="bg-white dark:bg-[#131C31] text-slate-900 dark:text-white"
+                >
+                  {s.code}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="h-3.5 w-3.5 text-[#6555D9] dark:text-[#A599FF] pointer-events-none absolute right-0" />
           </div>
+        </div>
+
+        {/* Right Lorry Number Input + QR Icon */}
+        <div className="relative flex-1 flex items-center">
+          <input
+            ref={inputRef}
+            type="text"
+            value={rawText}
+            onChange={(e) => handleTextChange(e.target.value)}
+            onBlur={handleBlur}
+            onFocus={() => {
+              if (lookupEnabled && suggestions.length > 0) setDropdownOpen(true);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={`${stateCode} 20 AB 4567`}
+            aria-label="Vehicle Number"
+            className="w-full bg-transparent pl-4 pr-11 py-2.5 text-sm sm:text-base font-mono font-extrabold tracking-wider uppercase text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => inputRef.current?.focus()}
+            title="Plate / 4-digit instant lookup"
+            className="absolute right-3.5 text-slate-400 hover:text-[var(--text-primary)] transition-colors"
+          >
+            {searching ? (
+              <Loader2 className="h-4 w-4 animate-spin text-[#6555D9] dark:text-[#A599FF]" />
+            ) : (
+              <QrCode className="h-4 w-4" />
+            )}
+          </button>
         </div>
       </div>
 
@@ -359,12 +315,12 @@ export function FleetVehicleInput({
             Next Visit: Trip #{selectedVehicle.totalTrips + 1}
           </span>
         </div>
-      ) : lookupEnabled && lastFour.length === 4 && rtoCode.length >= 1 && !searching ? (
+      ) : lookupEnabled && isCompletePlate && !searching ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[#6555D9]/35 bg-[#6555D9]/10 px-3.5 py-2 text-xs text-[#6555D9] dark:text-[#A599FF]">
           <span className="flex items-center gap-2 font-medium">
             <Sparkles className="h-4 w-4 shrink-0" />
             <span>
-              New vehicle <strong className="font-mono">{previewPlate}</strong> will be registered
+              New vehicle <strong className="font-mono">{fullFormatted}</strong> will be registered
               automatically.
             </span>
           </span>
@@ -372,7 +328,7 @@ export function FleetVehicleInput({
         </div>
       ) : null}
 
-      {/* FleetGate Solid Glass Suggestion Dropdown */}
+      {/* Solid Opaque Suggestion Dropdown */}
       {lookupEnabled && dropdownOpen && suggestions.length > 0 && (
         <div
           ref={dropdownRef}

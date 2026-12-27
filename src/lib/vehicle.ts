@@ -57,16 +57,81 @@ export function buildVehicleParts(input: {
 /**
  * Attempts to split a full vehicle string like "TN 20 AB 4567" or "TN20AB4567" into segments.
  */
-export function parseVehicleNumber(raw: string): VehicleParts | null {
+export function parseVehicleNumber(raw: string, fallbackState = "TN"): VehicleParts | null {
   const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const match = clean.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/);
-  if (!match) return null;
-  return buildVehicleParts({
-    stateCode: match[1],
-    rtoCode: match[2],
-    seriesCode: match[3] || "",
-    lastFour: match[4].padStart(4, "0"),
-  });
+  // Full with state: TN 20 AB 4567 or TN 20 4567
+  const fullMatch = clean.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{4})$/);
+  if (fullMatch) {
+    return buildVehicleParts({
+      stateCode: fullMatch[1],
+      rtoCode: fullMatch[2],
+      seriesCode: fullMatch[3] || "",
+      lastFour: fullMatch[4],
+    });
+  }
+  // Without state prefix: 20 AB 4567 -> uses fallbackState
+  const noStateMatch = clean.match(/^(\d{1,2})([A-Z]{0,3})(\d{4})$/);
+  if (noStateMatch) {
+    return buildVehicleParts({
+      stateCode: fallbackState,
+      rtoCode: noStateMatch[1],
+      seriesCode: noStateMatch[2] || "",
+      lastFour: noStateMatch[3],
+    });
+  }
+  return null;
+}
+
+/**
+ * Extracts partial or full segments while typing in a single lorry-number input box.
+ */
+export function parsePartialVehicleInput(raw: string, fallbackState = "TN") {
+  const full = parseVehicleNumber(raw, fallbackState);
+  if (full) {
+    return {
+      stateCode: full.stateCode,
+      rtoCode: full.rtoCode,
+      seriesCode: full.seriesCode,
+      lastFour: full.lastFour,
+      isComplete: true,
+    };
+  }
+
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const stateHead = clean.match(/^([A-Z]{2})(.*)$/);
+  const stateCode = stateHead ? stateHead[1] : fallbackState;
+  const rest = stateHead ? stateHead[2] : clean;
+
+  // Partial like 20AB45 or 20AB
+  const partialMatch = rest.match(/^(\d{1,2})([A-Z]{0,3})(\d{0,4})$/);
+  if (partialMatch) {
+    return {
+      stateCode,
+      rtoCode: partialMatch[1] || "",
+      seriesCode: partialMatch[2] || "",
+      lastFour: partialMatch[3] || "",
+      isComplete: false,
+    };
+  }
+
+  // Only digits like "4567" -> treat as lookup digits, not RTO yet
+  if (/^\d{1,4}$/.test(rest)) {
+    return {
+      stateCode,
+      rtoCode: "",
+      seriesCode: "",
+      lastFour: rest,
+      isComplete: false,
+    };
+  }
+
+  return {
+    stateCode,
+    rtoCode: "",
+    seriesCode: "",
+    lastFour: "",
+    isComplete: false,
+  };
 }
 
 export function validateVehicleParts(parts: VehicleParts): string | null {

@@ -13,15 +13,24 @@ export async function GET(req: NextRequest) {
   try {
     await ensureDatabaseReady();
     const db = getDb();
-    const q = (req.nextUrl.searchParams.get("q") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const raw = (req.nextUrl.searchParams.get("q") || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
     const state = (req.nextUrl.searchParams.get("state") || "").trim().toUpperCase();
 
-    if (!q || q.length < 1) {
+    if (!raw || raw.length < 2) {
       return NextResponse.json({ suggestions: [] });
     }
 
-    const pattern = `%${q}%`;
-    const suffixPattern = `%${q}`;
+    // Handle "TN4567" (default state prefix + last 2-4 digits) as well as pure digits "4567" or full plate "TN20AB4567"
+    const stateAndDigits = raw.match(/^([A-Z]{2})(\d{2,4})$/);
+    const digitsOnly = /^\d{2,4}$/.test(raw) ? raw : stateAndDigits ? stateAndDigits[2] : "";
+    const preferredState = state || (stateAndDigits ? stateAndDigits[1] : "");
+
+    const normPattern = `%${raw}%`;
+    const digitPattern = digitsOnly ? `%${digitsOnly}%` : normPattern;
+    const digitSuffix = digitsOnly ? `%${digitsOnly}` : `%${raw}`;
 
     const rows = await db.execute(sql`
       SELECT
@@ -40,15 +49,18 @@ export async function GET(req: NextRequest) {
         last_visit_at
       FROM vehicles
       WHERE (
-        last_four LIKE ${pattern}
-        OR vehicle_number_normalized LIKE ${pattern}
+        vehicle_number_normalized LIKE ${normPattern}
+        ${digitsOnly ? sql`OR last_four LIKE ${digitPattern}` : sql``}
       )
-      ${state ? sql`AND state_code = ${state}` : sql``}
       ORDER BY
-        CASE WHEN last_four = ${q} THEN 0
-             WHEN last_four LIKE ${suffixPattern} THEN 1
-             WHEN vehicle_number_normalized LIKE ${suffixPattern} THEN 2
-             ELSE 3 END,
+        CASE
+          WHEN vehicle_number_normalized = ${raw} THEN 0
+          WHEN ${preferredState !== ""} AND state_code = ${preferredState} AND last_four = ${digitsOnly || raw} THEN 1
+          WHEN last_four = ${digitsOnly || raw} THEN 2
+          WHEN last_four LIKE ${digitSuffix} THEN 3
+          WHEN vehicle_number_normalized LIKE ${digitSuffix} THEN 4
+          ELSE 5
+        END,
         total_trips DESC,
         last_visit_at DESC NULLS LAST
       LIMIT 25
