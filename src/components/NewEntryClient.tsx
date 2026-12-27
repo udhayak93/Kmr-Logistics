@@ -214,7 +214,7 @@ export function NewEntryClient() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             New Vehicle Entry
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -266,7 +266,9 @@ export function NewEntryClient() {
         </div>
       )}
 
-      <div data-gsap="fade-up" className="corporate-card p-5 sm:p-6 space-y-6">
+      <div data-gsap="fade-up" className="corporate-card overflow-hidden">
+        <div className="h-1 w-full fg-prism-bar" />
+        <div className="p-5 sm:p-6 space-y-6">
         {/* FleetGate-Style Segmented Vehicle Number + Instant Suggestions */}
         <FleetVehicleInput
           stateCode={stateCode}
@@ -435,12 +437,13 @@ export function NewEntryClient() {
               type="button"
               disabled={submitting}
               onClick={() => submitEntry("OUT")}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors shadow-xs disabled:opacity-50"
+              className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold tracking-wide disabled:opacity-50"
             >
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
               <span>Save &amp; Issue OUT Token</span>
             </button>
           </div>
+        </div>
         </div>
       </div>
 

@@ -163,7 +163,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
   return (
     <div ref={revealRef} className="max-w-5xl space-y-6">
       <div data-gsap="page-header">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
           System Settings
         </h1>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -237,7 +237,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
           <button
             type="submit"
             disabled={savingSettings}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950"
+            className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
           >
             {savingSettings ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             <span>Save Defaults</span>
@@ -379,7 +379,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
                 <button
                   type="submit"
                   disabled={creatingUser}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950 shrink-0"
+                  className="fg-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold shrink-0"
                 >
                   {creatingUser ? "Adding…" : "Add"}
                 </button>

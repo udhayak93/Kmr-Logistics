@@ -192,7 +192,7 @@ export function ReportsClient() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Corporate Reports
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -221,7 +221,7 @@ export function ReportsClient() {
             type="button"
             onClick={handleExportPdf}
             disabled={exportingPdf || !data}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 disabled:opacity-50"
+            className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
           >
             <FileDown className="h-3.5 w-3.5" />
             <span>{exportingPdf ? "Exporting..." : "Export PDF"}</span>
@@ -249,9 +249,9 @@ export function ReportsClient() {
               key={tab.id}
               type="button"
               onClick={() => setReportType(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                 reportType === tab.id
-                  ? "bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950"
+                  ? "fg-btn-primary"
                   : "bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >

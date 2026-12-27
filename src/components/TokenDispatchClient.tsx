@@ -134,7 +134,7 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
 
         <Link
           href="/entry"
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors self-start sm:self-auto"
+          className="fg-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold self-start sm:self-auto"
         >
           <PlusCircle className="h-3.5 w-3.5" />
           <span>New Vehicle Entry</span>
@@ -299,7 +299,7 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
                               ? "border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
                               : isLoad
                                 ? "bg-amber-600 text-white hover:bg-amber-500"
-                                : "bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                                : "fg-btn-primary"
                           }`}
                         >
                           {issuing ? (

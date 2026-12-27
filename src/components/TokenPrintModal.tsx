@@ -48,53 +48,53 @@ function TokenSlipContent({ token }: { token: PrintableTokenData }) {
       {/* Core Permitted Fields Only (Strictly NO Driver, Mobile, Owner, or Description) */}
       <div className="space-y-2 text-xs border-y border-dashed border-slate-400 py-3 my-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-slate-600 uppercase tracking-wider">
+          <span className="font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">
             Serial Number
           </span>
-          <span className="font-mono font-bold text-sm text-slate-950 tabular-nums">
+          <span className="font-mono font-bold text-sm text-slate-950 tabular-nums whitespace-nowrap">
             {token.tokenNumber}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-slate-600 uppercase tracking-wider">
+          <span className="font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">
             Date &amp; Time
           </span>
-          <span className="font-mono font-semibold text-xs text-slate-900 text-right tabular-nums">
+          <span className="font-mono font-semibold text-[11px] text-slate-900 text-right tabular-nums whitespace-nowrap">
             {formatTokenIST(token.createdAt)}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-slate-600 uppercase tracking-wider">
+          <span className="font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">
             Payment Type
           </span>
-          <span className="font-bold text-xs px-2 py-0.5 border border-slate-900 rounded uppercase tracking-wider text-slate-950">
+          <span className="font-bold text-xs px-2 py-0.5 border border-slate-900 rounded uppercase tracking-wider text-slate-950 whitespace-nowrap">
             {token.paymentType}
           </span>
         </div>
       </div>
 
-      {/* Large, Bold, Prominent Vehicle Number */}
-      <div className="my-4 py-3 px-2 border-2 border-slate-900 bg-slate-50 text-center rounded">
+      {/* Large, Bold, Prominent Vehicle Number — forced single line */}
+      <div className="my-4 py-3.5 px-2 border-2 border-slate-900 bg-slate-50 text-center rounded">
         <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-600 mb-1">
           Vehicle Number
         </div>
-        <div className="font-mono text-2xl sm:text-3xl font-black tracking-[0.08em] text-slate-950 uppercase break-all">
+        <div className="font-mono text-xl sm:text-2xl font-black tracking-[0.06em] text-slate-950 uppercase whitespace-nowrap">
           {token.vehicleNumberFormatted}
         </div>
       </div>
 
       {/* Signature Space & Professional Footer */}
       <div className="mt-7 pt-2">
-        <div className="flex items-end justify-between gap-4 pt-6 border-t border-slate-300 text-[10px] text-slate-700">
+        <div className="flex items-end justify-between gap-4 pt-6 border-t border-slate-300 text-[9px] text-slate-700">
           <div className="w-1/2">
-            <div className="border-t border-slate-700 pt-1 font-semibold uppercase tracking-wider">
+            <div className="border-t border-slate-700 pt-1 font-semibold uppercase tracking-wider whitespace-nowrap">
               Operator Signature
             </div>
           </div>
           <div className="w-1/2 text-right">
-            <div className="border-t border-slate-700 pt-1 font-semibold uppercase tracking-wider">
+            <div className="border-t border-slate-700 pt-1 font-semibold uppercase tracking-wider whitespace-nowrap">
               Authorized Signatory
             </div>
           </div>
@@ -180,18 +180,19 @@ export function TokenPrintModal({
   return (
     <>
       <div
-        className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+        className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
         role="dialog"
         aria-modal="true"
         aria-label="Token Print Preview"
       >
         <div
           ref={panelRef}
-          className="w-full max-w-md corporate-card overflow-hidden bg-[var(--bg-surface)]"
+          className="w-full max-w-md corporate-card overflow-hidden bg-[var(--bg-surface-solid)]"
         >
+          <div className="h-1 w-full fg-prism-bar" />
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-subtle)]">
             <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {token.tokenType === "LOAD" ? "Load Token" : "OUT Token"} Print Preview
               </h3>
               <p className="text-xs text-[var(--text-muted)]">
@@ -206,7 +207,7 @@ export function TokenPrintModal({
                 setPrintSuccess(false);
                 onClose();
               }}
-              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+              className="rounded-xl p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
               aria-label="Close print preview"
             >
               <X className="h-4 w-4" />
@@ -214,12 +215,12 @@ export function TokenPrintModal({
           </div>
 
           <div className="p-5 bg-[var(--bg-surface-muted)]/60 max-h-[70vh] overflow-y-auto">
-            <div className="mx-auto max-w-[330px] shadow-md rounded-md overflow-hidden">
+            <div className="mx-auto max-w-[340px] shadow-lg rounded-md overflow-hidden">
               <TokenSlipContent token={token} />
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-[var(--border-subtle)]">
             <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
               {printSuccess && (
                 <>
@@ -232,10 +233,10 @@ export function TokenPrintModal({
               <button
                 type="button"
                 onClick={() => {
-                setPrintSuccess(false);
-                onClose();
-              }}
-                className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+                  setPrintSuccess(false);
+                  onClose();
+                }}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
               >
                 Close
               </button>
@@ -243,7 +244,7 @@ export function TokenPrintModal({
                 type="button"
                 onClick={handlePrint}
                 disabled={printing}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors disabled:opacity-60"
+                className="fg-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl disabled:opacity-60"
               >
                 <Printer className="h-3.5 w-3.5" />
                 {printing ? "Preparing..." : isReprint ? "Reprint Token" : "Print Token"}

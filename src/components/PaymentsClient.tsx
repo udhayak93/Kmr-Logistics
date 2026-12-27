@@ -164,7 +164,7 @@ function PaymentsInner() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Payments &amp; Ledger
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -184,7 +184,7 @@ function PaymentsInner() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div data-gsap="kpi-card" className="corporate-card p-5">
+        <div data-gsap="kpi-card" className="corporate-card kpi-card-hover p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Total CASH Received
@@ -201,7 +201,7 @@ function PaymentsInner() {
           </p>
         </div>
 
-        <div data-gsap="kpi-card" className="corporate-card p-5">
+        <div data-gsap="kpi-card" className="corporate-card kpi-card-hover p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Total CREDIT Pending
@@ -218,7 +218,7 @@ function PaymentsInner() {
           </p>
         </div>
 
-        <div data-gsap="kpi-card" className="corporate-card p-5">
+        <div data-gsap="kpi-card" className="corporate-card kpi-card-hover p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               CREDIT Settled

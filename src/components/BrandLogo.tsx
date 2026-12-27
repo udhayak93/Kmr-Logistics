@@ -2,52 +2,58 @@ import React from "react";
 
 interface BrandLogoProps {
   compact?: boolean;
-  lightText?: boolean;
+  subtitle?: string;
+  showBadge?: boolean;
 }
 
-export function BrandLogo({ compact = false, lightText = false }: BrandLogoProps) {
+export function BrandLogo({
+  compact = false,
+  subtitle = "UTHUKOTTAI",
+  showBadge = false,
+}: BrandLogoProps) {
   return (
     <div className="flex items-center gap-3 select-none">
-      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 border border-slate-700/80 shadow-sm">
+      <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6555D9] to-[#3478E5] ring-2 ring-[#6555D9]/25 shadow-lg shadow-[#6555D9]/30">
+        {/* FleetGate-style Tipper / Dump Truck Icon */}
         <svg
           width="22"
           height="22"
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
-          className="text-amber-400"
+          className="text-white"
         >
           <path
-            d="M4 5V19M4 12L11 5M7.5 8.5L13 19"
+            d="M3 6h11v8H3z"
             stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
+            strokeWidth="2"
             strokeLinejoin="round"
           />
           <path
-            d="M15.5 5H19.5C20.3284 5 21 5.67157 21 6.5V17.5C21 18.3284 20.3284 19 19.5 19H15.5"
-            stroke="#38BDF8"
+            d="M14 9h4l3 3v2h-7V9z"
+            stroke="currentColor"
             strokeWidth="2"
-            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-          <circle cx="17.5" cy="12" r="1.5" fill="#F59E0B" />
+          <circle cx="7" cy="17" r="2" fill="currentColor" />
+          <circle cx="17" cy="17" r="2" fill="currentColor" />
         </svg>
       </div>
+
       {!compact && (
         <div className="flex flex-col leading-tight">
-          <span
-            className={`text-sm font-bold tracking-wider ${
-              lightText ? "text-white" : "text-[var(--text-primary)]"
-            }`}
-          >
-            KMR LOGISTICS
-          </span>
-          <span
-            className={`text-[10px] font-semibold tracking-[0.2em] uppercase ${
-              lightText ? "text-amber-400/90" : "text-amber-600 dark:text-amber-400"
-            }`}
-          >
-            UTHUKOTTAI
+          <div className="flex items-center gap-2">
+            <span className="text-base sm:text-lg font-black tracking-tight text-[var(--text-primary)]">
+              KMR<span className="text-[#6555D9] dark:text-[#A599FF]">LOGISTICS</span>
+            </span>
+            {showBadge && (
+              <span className="rounded-full border border-[#12A89A]/35 bg-[#12A89A]/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2]">
+                SECURE
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] font-semibold text-[var(--text-muted)] tracking-wide">
+            {subtitle}
           </span>
         </div>
       )}

@@ -238,7 +238,7 @@ export function FleetVehicleInput({
               onChangeParts({ stateCode, rtoCode, seriesCode, lastFour: val });
             }}
             placeholder="4567"
-            className="w-full corporate-input px-3 py-2.5 text-center text-base sm:text-lg font-mono font-black tracking-[0.2em] border-amber-500/50 focus:border-amber-500"
+            className="w-full corporate-input px-3 py-2.5 text-center text-base sm:text-lg font-mono font-black tracking-[0.2em] border-[#6555D9]/55 focus:border-[#6555D9]"
             aria-label="Last 4 Digits of Vehicle Number"
           />
         </div>
@@ -307,7 +307,7 @@ export function FleetVehicleInput({
                     <span className="font-mono text-sm font-extrabold text-[var(--text-primary)] tracking-wide">
                       {v.vehicleNumberFormatted}
                     </span>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white dark:bg-sky-500/20 dark:text-sky-300">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30">
                       {v.totalTrips} {v.totalTrips === 1 ? "Trip" : "Trips"}
                     </span>
                   </div>

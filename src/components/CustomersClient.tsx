@@ -161,7 +161,7 @@ export function CustomersClient() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Customer Management
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -172,7 +172,7 @@ export function CustomersClient() {
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors self-start sm:self-auto"
+          className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add Customer</span>
@@ -380,7 +380,7 @@ export function CustomersClient() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950"
+                  className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>Save</span>

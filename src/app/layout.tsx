@@ -1,22 +1,24 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800", "900"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
+  weight: ["500", "600", "700"],
 });
 
 export const metadata: Metadata = {
-  title: "KMR LOGISTICS — Corporate Fleet, Token & Billing CRM | Uthukottai",
+  title: "KMR LOGISTICS — Gate Logistics & Fleet Control | Uthukottai",
   description:
-    "Enterprise logistics operations, fleet entry, Load & OUT token management, payment ledger, and reporting CRM for KMR LOGISTICS, Uthukottai.",
+    "Enterprise gate logistics, fleet dispatch, Load & OUT token management, payment ledger, and reporting CRM for KMR LOGISTICS, Uthukottai.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -24,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full`}
+      className={`${inter.variable} ${jetbrainsMono.variable} h-full dark`}
     >
       <body className="min-h-full antialiased">
         <ThemeProvider>{children}</ThemeProvider>

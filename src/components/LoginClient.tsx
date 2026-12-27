@@ -1,33 +1,39 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import {
-  ShieldCheck,
+  Shield,
   ArrowRight,
   Lock,
   Mail,
   User,
   AlertCircle,
   Loader2,
-  MapPin,
+  Eye,
+  EyeOff,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { authClient } from "@/lib/auth-client";
 import { prefersReducedMotion } from "@/lib/gsap-utils";
+import { useTheme } from "./ThemeProvider";
 
 export function LoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/";
+  const { theme, toggleTheme } = useTheme();
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,8 +57,15 @@ export function LoginClient() {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         "[data-login-reveal]",
-        { opacity: 0, y: 14 },
-        { opacity: 1, y: 0, duration: 0.4, stagger: 0.07, ease: "power2.out", clearProps: "transform" }
+        { opacity: 0, y: 12 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.35,
+          stagger: 0.06,
+          ease: "power2.out",
+          clearProps: "transform",
+        }
       );
     }, rootRef);
     return () => ctx.revert();
@@ -79,6 +92,7 @@ export function LoginClient() {
       const signInRes = await authClient.signIn.email({
         email: email.trim().toLowerCase(),
         password,
+        rememberMe: rememberDevice,
       });
 
       if (signInRes.error) {
@@ -97,116 +111,94 @@ export function LoginClient() {
   return (
     <div
       ref={rootRef}
-      className="min-h-screen grid lg:grid-cols-12 bg-slate-950 text-slate-100 relative overflow-hidden"
+      className="min-h-screen flex flex-col justify-between items-center px-4 sm:px-6 py-8 bg-[var(--bg-login)] text-[var(--text-primary)] relative overflow-hidden"
     >
-      {/* Subtle architectural backdrop */}
+      {/* Subtle architectural backdrop + FleetGate ambient glow */}
       <div
-        className="absolute inset-0 opacity-25 bg-cover bg-center pointer-events-none"
+        className="absolute inset-0 opacity-15 dark:opacity-20 bg-cover bg-center pointer-events-none"
         style={{ backgroundImage: "url('/images/brand-backdrop.webp')" }}
       />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] rounded-full bg-gradient-to-tr from-[#6555D9]/15 via-[#3478E5]/10 to-[#12A89A]/10 blur-3xl"
+      />
 
-      {/* Left Showcase Panel */}
-      <div className="relative z-10 hidden lg:flex lg:col-span-7 flex-col justify-between p-10 xl:p-14 border-r border-slate-800/80">
-        <div data-login-reveal>
-          <BrandLogo lightText />
-        </div>
+      {/* Top Header Bar */}
+      <header
+        data-login-reveal
+        className="relative z-10 w-full max-w-5xl flex items-center justify-between pb-6"
+      >
+        <BrandLogo
+          showBadge
+          subtitle="Uthukottai Gate Logistics & Fleet Transit Control"
+        />
 
-        <div data-login-reveal className="my-auto space-y-6 max-w-2xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1 text-xs font-medium text-amber-300">
-            <MapPin className="h-3.5 w-3.5" />
-            <span>Uthukottai Operations Command</span>
-          </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label="Toggle Light/Dark Theme"
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300/80 dark:border-[#334155] bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-amber-300 hover:brightness-110 transition-all shadow-xs"
+        >
+          {theme === "dark" ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </header>
 
-          <h1 className="text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
-            Enterprise Fleet Dispatch, Gate Tokens &amp; Billing Control
-          </h1>
+      {/* Centered FleetGate-style Sign-In Card */}
+      <div data-login-reveal className="relative z-10 w-full max-w-md my-auto">
+        <div className="rounded-3xl border border-slate-200/90 dark:border-[#24324D] bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-xl shadow-2xl overflow-hidden">
+          {/* 4px Top Prism Bar */}
+          <div className="h-1 w-full fg-prism-bar" />
 
-          <p className="text-sm xl:text-base text-slate-300 leading-relaxed max-w-xl">
-            Unified operations platform for KMR LOGISTICS — instant vehicle identification,
-            automatic trip numbering, independent Load &amp; OUT gate passes, and real-time
-            CASH/CREDIT settlement tracking.
-          </p>
-
-          <div className="relative rounded-xl overflow-hidden border border-slate-700/80 shadow-2xl aspect-[16/10] bg-slate-900">
-            <Image
-              src="/images/login-hero.webp"
-              alt="KMR LOGISTICS Uthukottai Fleet Yard"
-              fill
-              priority
-              sizes="(max-width: 1024px) 100vw, 55vw"
-              className="object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
-            <div className="absolute bottom-4 left-5 right-5 flex items-center justify-between text-xs text-slate-200">
-              <span className="font-semibold tracking-wide">
-                KMR LOGISTICS • UTHUKOTTAI HUB
-              </span>
-              <span className="font-mono text-amber-300">IST (UTC+05:30)</span>
+          <div className="p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#6555D9]/15 border border-[#6555D9]/30 text-[#6555D9] dark:text-[#A599FF]">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
+                  {needsSetup ? "Initialize Admin" : "KMR Logistics Sign In"}
+                </h1>
+                <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed max-w-xs mx-auto">
+                  {needsSetup
+                    ? "Create the primary administrator account for KMR LOGISTICS, Uthukottai."
+                    : "Role-based access for Gate Operators, Billing Staff & Administrators."}
+                </p>
+              </div>
             </div>
-          </div>
-        </div>
-
-        <div data-login-reveal className="flex items-center justify-between text-xs text-slate-400">
-          <span>Independent Dedicated Database &amp; Secure Session Access</span>
-          <span>© {new Date().getFullYear()} KMR LOGISTICS</span>
-        </div>
-      </div>
-
-      {/* Right Login Card */}
-      <div className="relative z-10 lg:col-span-5 flex items-center justify-center p-6 sm:p-10 bg-slate-950/80 backdrop-blur-md">
-        <div data-login-reveal className="w-full max-w-md space-y-6">
-          <div className="lg:hidden mb-4">
-            <BrandLogo lightText />
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-7 sm:p-8 shadow-2xl">
-            <div className="flex items-center gap-2.5 text-sky-400 text-xs font-semibold uppercase tracking-wider mb-2">
-              <ShieldCheck className="h-4 w-4" />
-              <span>{needsSetup ? "Initial System Setup" : "Authorized Staff Sign In"}</span>
-            </div>
-
-            <h2 className="text-xl font-bold text-white">
-              {needsSetup ? "Create Administrator Account" : "Sign in to KMR CRM"}
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              {needsSetup
-                ? "Configure the primary administrator account for KMR LOGISTICS, Uthukottai."
-                : "Enter your operator or administrator credentials to access operations."}
-            </p>
 
             {error && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-200">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500 dark:text-red-400" />
                 <span>{error}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
               {needsSetup && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
                     Full Name
                   </label>
                   <div className="relative">
-                    <User className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <User className="h-4 w-4 text-[#6555D9] dark:text-[#7AB0FF] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g., KMR Administrator"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                      placeholder="KMR Administrator"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] pl-10 pr-4 py-2.5 text-xs font-medium text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40"
                     />
                   </div>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Email Address
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                  Account ID / Registered Email
                 </label>
                 <div className="relative">
-                  <Mail className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Mail className="h-4 w-4 text-[#6555D9] dark:text-[#7AB0FF] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     required
@@ -214,43 +206,71 @@ export function LoginClient() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="admin@kmrlogistics.in"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] pl-10 pr-4 py-2.5 text-xs font-medium text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Password
+                  </label>
+                  <span className="text-[11px] font-semibold text-[#6555D9] dark:text-[#A599FF]">
+                    Uthukottai Hub
+                  </span>
+                </div>
                 <div className="relative">
-                  <Lock className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="h-4 w-4 text-[#6555D9] dark:text-[#7AB0FF] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     required
                     minLength={8}
                     autoComplete={needsSetup ? "new-password" : "current-password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] pl-10 pr-10 py-2.5 text-xs font-medium text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[var(--text-primary)] transition-colors"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                <label className="flex items-center gap-2 text-[var(--text-muted)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#6555D9]"
+                  />
+                  <span>Remember this device</span>
+                </label>
+                <span className="font-semibold text-[#0E8378] dark:text-[#4AE0D2]">
+                  Encrypted Session
+                </span>
               </div>
 
               <button
                 type="submit"
                 disabled={submitting || needsSetup === null}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400 transition-colors disabled:opacity-50"
+                className="w-full fg-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider disabled:opacity-50"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>{needsSetup ? "Initializing..." : "Signing in..."}</span>
+                    <span>{needsSetup ? "Initializing..." : "Signing In..."}</span>
                   </>
                 ) : (
                   <>
-                    <span>{needsSetup ? "Initialize Admin & Continue" : "Sign In"}</span>
+                    <span>{needsSetup ? "Initialize Admin & Enter" : "Sign In to KMR System"}</span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
@@ -258,7 +278,23 @@ export function LoginClient() {
             </form>
           </div>
         </div>
+
+        {/* Below-card security notice */}
+        <div className="mt-4 flex items-center justify-center gap-2 text-center text-[11px] text-[var(--text-muted)] px-3">
+          <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          <span>
+            Strict Role-Based Security: Staff accounts are provisioned exclusively by Administrators.
+          </span>
+        </div>
       </div>
+
+      {/* Footer */}
+      <footer
+        data-login-reveal
+        className="relative z-10 w-full max-w-5xl pt-6 text-center text-[11px] text-slate-500"
+      >
+        KMR LOGISTICS Enterprise • Uthukottai Gate Logistics &amp; Fleet Control • Independent CRM
+      </footer>
     </div>
   );
 }

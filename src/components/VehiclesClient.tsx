@@ -213,7 +213,7 @@ function VehiclesInner() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Vehicle Management
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -223,7 +223,7 @@ function VehiclesInner() {
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors self-start sm:self-auto"
+          className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Register Vehicle</span>
@@ -327,7 +327,7 @@ function VehiclesInner() {
                     </td>
                     <td className="py-3 px-4 text-[var(--text-secondary)]">{v.belongsTo}</td>
                     <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-900 text-white dark:bg-sky-500/20 dark:text-sky-300 tabular-nums">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30 tabular-nums">
                         {v.totalTrips}
                       </span>
                     </td>
@@ -518,7 +518,7 @@ function VehiclesInner() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950 disabled:opacity-50"
+                  className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>{editingVehicle ? "Save Changes" : "Register Vehicle"}</span>

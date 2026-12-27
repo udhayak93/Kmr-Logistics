@@ -178,7 +178,7 @@ export function DashboardClient() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Operations Overview
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
@@ -212,7 +212,7 @@ export function DashboardClient() {
           </Link>
           <Link
             href="/entry"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors"
+            className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold tracking-wide"
           >
             <PlusCircle className="h-3.5 w-3.5" />
             <span>New Vehicle Entry</span>
@@ -235,7 +235,7 @@ export function DashboardClient() {
               key={card.label}
               href={card.href}
               data-gsap="kpi-card"
-              className="corporate-card p-4 hover:border-slate-400/70 dark:hover:border-slate-600 transition-all duration-150 group flex flex-col justify-between"
+              className="corporate-card kpi-card-hover p-4 group flex flex-col justify-between overflow-hidden relative"
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] leading-snug">
@@ -292,7 +292,7 @@ export function DashboardClient() {
                   </span>
                   <div className="w-full max-w-[34px] h-32 rounded-md bg-[var(--bg-surface-muted)] flex items-end overflow-hidden p-0.5">
                     <div
-                      className="w-full rounded-sm bg-gradient-to-t from-slate-800 to-sky-500 dark:from-sky-600 dark:to-sky-400 transition-all duration-300"
+                      className="w-full rounded-sm bg-gradient-to-t from-[#6555D9] via-[#3478E5] to-[#12A89A] transition-all duration-300"
                       style={{ height: `${Math.max(day.entries > 0 ? 10 : 0, heightPct)}%` }}
                       title={`${day.day}: ${day.entries} trips (${day.cashTrips} CASH, ${day.creditTrips} CREDIT)`}
                     />
@@ -355,7 +355,7 @@ export function DashboardClient() {
                       </p>
                       <Link
                         href="/entry"
-                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950"
+                        className="mt-3 fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
                       >
                         <PlusCircle className="h-3.5 w-3.5" />
                         <span>Create First Entry</span>

@@ -74,7 +74,7 @@ export function TokenHistoryClient() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
             Token History
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
