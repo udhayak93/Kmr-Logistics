@@ -22,10 +22,11 @@ import {
   Users,
   Printer,
 } from "lucide-react";
-import { STATE_PREFIXES } from "@/lib/vehicle";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import { FleetVehicleInput } from "./FleetVehicleInput";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 type AdminTab = "trips" | "tokens" | "vehicles" | "customers" | "payments" | "users";
 
@@ -657,8 +658,8 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                           (T{tr.tripNumber})
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">
-                        {tr.vehicleNumberFormatted}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <VehiclePlateBadge number={tr.vehicleNumberFormatted} />
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold">{tr.belongsTo}</div>
@@ -736,8 +737,8 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                     <tr key={tk.id} className="hover:bg-[var(--bg-surface-muted)]/40">
                       <td className="py-3 px-4 font-mono font-bold">{tk.tokenNumber}</td>
                       <td className="py-3 px-4 font-bold">{tk.tokenType}</td>
-                      <td className="py-3 px-4 font-mono font-bold">
-                        {tk.vehicleNumberFormatted}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <VehiclePlateBadge number={tk.vehicleNumberFormatted} />
                       </td>
                       <td className="py-3 px-4 font-mono">
                         #{tk.tripSerialDisplay} (T{tk.tripNumber})
@@ -808,8 +809,8 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                 ) : (
                   vehicles.map((v) => (
                     <tr key={v.id} className="hover:bg-[var(--bg-surface-muted)]/40">
-                      <td className="py-3 px-4 font-mono font-bold">
-                        {v.vehicleNumberFormatted}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <VehiclePlateBadge number={v.vehicleNumberFormatted} />
                       </td>
                       <td className="py-3 px-4">{v.driverName}</td>
                       <td className="py-3 px-4 font-mono">{v.contactDetails}</td>
@@ -937,8 +938,8 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                       <td className="py-3 px-4 font-mono font-bold">
                         #{p.serialDisplay} (T{p.tripNumber})
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold">
-                        {p.vehicleNumberFormatted}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <VehiclePlateBadge number={p.vehicleNumberFormatted} />
                       </td>
                       <td className="py-3 px-4">{p.belongsTo}</td>
                       <td className="py-3 px-4">{p.paymentType}</td>
@@ -1081,7 +1082,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
       {/* Create / Edit Modal */}
       {modalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
+          <div className="w-full max-w-xl corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
             <div className="h-1 w-full fg-prism-bar" />
             <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
               <h3 className="text-sm font-bold">
@@ -1106,66 +1107,27 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
 
               {(modalMode.tab === "vehicles" ||
                 (modalMode.tab === "trips" && modalMode.action === "create")) && (
-                <div className="grid grid-cols-4 gap-2">
-                  <div>
-                    <label className="block font-semibold mb-1">State</label>
-                    <select
-                      value={form.stateCode || "TN"}
-                      onChange={(e) => setForm({ ...form, stateCode: e.target.value })}
-                      className="w-full corporate-input px-2 py-2 font-mono font-bold"
-                    >
-                      {STATE_PREFIXES.map((s) => (
-                        <option key={s.code} value={s.code}>
-                          {s.code}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">RTO</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={2}
-                      value={form.rtoCode || ""}
-                      onChange={(e) =>
-                        setForm({ ...form, rtoCode: e.target.value.toUpperCase() })
-                      }
-                      placeholder="20"
-                      className="w-full corporate-input px-2 py-2 text-center font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Series</label>
-                    <input
-                      type="text"
-                      maxLength={3}
-                      value={form.seriesCode || ""}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          seriesCode: e.target.value.toUpperCase().replace(/[^A-Z]/g, ""),
-                        })
-                      }
-                      placeholder="AB"
-                      className="w-full corporate-input px-2 py-2 text-center font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Last 4</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={4}
-                      value={form.lastFour || ""}
-                      onChange={(e) =>
-                        setForm({ ...form, lastFour: e.target.value.replace(/[^0-9]/g, "") })
-                      }
-                      placeholder="4567"
-                      className="w-full corporate-input px-2 py-2 text-center font-mono font-bold"
-                    />
-                  </div>
-                </div>
+                <FleetVehicleInput
+                  lookupEnabled={modalMode.tab === "trips" && modalMode.action === "create"}
+                  compact
+                  stateCode={form.stateCode || "TN"}
+                  rtoCode={form.rtoCode || ""}
+                  seriesCode={form.seriesCode || ""}
+                  lastFour={form.lastFour || ""}
+                  onChangeParts={(p) => setForm({ ...form, ...p })}
+                  onSelectSuggestion={(v) =>
+                    setForm({
+                      ...form,
+                      stateCode: v.stateCode,
+                      rtoCode: v.rtoCode,
+                      seriesCode: v.seriesCode,
+                      lastFour: v.lastFour,
+                      driverName: v.driverName,
+                      contactDetails: v.contactDetails,
+                      belongsTo: v.belongsTo,
+                    })
+                  }
+                />
               )}
 
               {(modalMode.tab === "trips" || modalMode.tab === "vehicles") && (

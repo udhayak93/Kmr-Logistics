@@ -11,6 +11,7 @@ import {
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatISTDateTime } from "@/lib/ist";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface TokenHistoryItem extends PrintableTokenData {
   tripId: string;
@@ -217,8 +218,8 @@ export function TokenHistoryClient() {
                         {tk.tokenType}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-sm text-[var(--text-primary)] whitespace-nowrap">
-                      {tk.vehicleNumberFormatted}
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <VehiclePlateBadge number={tk.vehicleNumberFormatted} />
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span className="font-mono text-[var(--text-secondary)]">

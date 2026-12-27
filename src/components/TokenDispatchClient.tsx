@@ -15,6 +15,7 @@ import {
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatISTDateTime } from "@/lib/ist";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface TripRow {
   id: string;
@@ -244,8 +245,8 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
                           Trip #{trip.tripNumber}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold text-sm text-[var(--text-primary)] whitespace-nowrap">
-                        {trip.vehicleNumberFormatted}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <VehiclePlateBadge number={trip.vehicleNumberFormatted} />
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-medium text-[var(--text-primary)]">{trip.belongsTo}</div>

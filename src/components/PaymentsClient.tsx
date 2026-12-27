@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface PaymentItem {
   id: string;
@@ -364,8 +365,8 @@ function PaymentsInner() {
                             (T{p.tripNumber})
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">
-                          {p.vehicleNumberFormatted}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <VehiclePlateBadge number={p.vehicleNumberFormatted} />
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-medium text-[var(--text-primary)]">{p.belongsTo}</div>

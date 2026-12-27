@@ -18,6 +18,7 @@ import {
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface DashboardData {
   todayIST: string;
@@ -374,9 +375,9 @@ export function DashboardClient() {
                           T{trip.tripNumber}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[var(--text-primary)] whitespace-nowrap">
-                        <Link href={`/vehicles?id=${trip.vehicleId}`} className="hover:underline">
-                          {trip.vehicleNumberFormatted}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <Link href={`/vehicles?id=${trip.vehicleId}`} className="hover:opacity-85">
+                          <VehiclePlateBadge number={trip.vehicleNumberFormatted} />
                         </Link>
                       </td>
                       <td className="py-2.5 px-3">

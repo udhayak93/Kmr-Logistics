@@ -19,6 +19,8 @@ import { STATE_PREFIXES } from "@/lib/vehicle";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import { FleetVehicleInput } from "./FleetVehicleInput";
+import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface VehicleItem {
   id: string;
@@ -316,8 +318,8 @@ function VehiclesInner() {
                     key={v.id}
                     className="hover:bg-[var(--bg-surface-muted)]/40 transition-colors"
                   >
-                    <td className="py-3 px-4 font-mono font-bold text-sm text-[var(--text-primary)] whitespace-nowrap">
-                      {v.vehicleNumberFormatted}
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <VehiclePlateBadge number={v.vehicleNumberFormatted} />
                     </td>
                     <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
                       {v.driverName}
@@ -387,7 +389,8 @@ function VehiclesInner() {
       {/* Register / Edit Vehicle Modal */}
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg corporate-card overflow-hidden bg-[var(--bg-surface)]">
+          <div className="w-full max-w-xl corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
+            <div className="h-1 w-full fg-prism-bar" />
             <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {editingVehicle ? `Edit ${editingVehicle.vehicleNumberFormatted}` : "Register New Vehicle"}
@@ -408,65 +411,20 @@ function VehiclesInner() {
                 </div>
               )}
 
-              <div className="grid grid-cols-12 gap-2">
-                <div className="col-span-3">
-                  <label className="block text-[10px] font-semibold uppercase text-[var(--text-muted)] mb-1">
-                    State
-                  </label>
-                  <select
-                    value={stateCode}
-                    onChange={(e) => setStateCode(e.target.value)}
-                    className="w-full corporate-input px-2 py-2 text-xs font-mono font-bold"
-                  >
-                    {STATE_PREFIXES.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.code}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-span-3">
-                  <label className="block text-[10px] font-semibold uppercase text-[var(--text-muted)] mb-1">
-                    RTO
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={2}
-                    value={rtoCode}
-                    onChange={(e) => setRtoCode(e.target.value.toUpperCase())}
-                    placeholder="20"
-                    className="w-full corporate-input px-2 py-2 text-center text-xs font-mono font-bold"
-                  />
-                </div>
-                <div className="col-span-3">
-                  <label className="block text-[10px] font-semibold uppercase text-[var(--text-muted)] mb-1">
-                    Series
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={3}
-                    value={seriesCode}
-                    onChange={(e) => setSeriesCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
-                    placeholder="AB"
-                    className="w-full corporate-input px-2 py-2 text-center text-xs font-mono font-bold"
-                  />
-                </div>
-                <div className="col-span-3">
-                  <label className="block text-[10px] font-semibold uppercase text-[var(--text-muted)] mb-1">
-                    Last 4
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={4}
-                    value={lastFour}
-                    onChange={(e) => setLastFour(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="4567"
-                    className="w-full corporate-input px-2 py-2 text-center text-xs font-mono font-bold"
-                  />
-                </div>
-              </div>
+              <FleetVehicleInput
+                lookupEnabled={false}
+                compact
+                stateCode={stateCode}
+                rtoCode={rtoCode}
+                seriesCode={seriesCode}
+                lastFour={lastFour}
+                onChangeParts={(p) => {
+                  setStateCode(p.stateCode);
+                  setRtoCode(p.rtoCode);
+                  setSeriesCode(p.seriesCode);
+                  setLastFour(p.lastFour);
+                }}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
