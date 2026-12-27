@@ -151,6 +151,10 @@ export const trips = pgTable(
     amount: numeric("amount", { precision: 12, scale: 2 }).notNull().default("0.00"),
     status: text("status").notNull().default("ENTERED"), // 'ENTERED' | 'LOADED' | 'EXITED'
     idempotencyKey: text("idempotency_key"),
+    startKm: integer("start_km"),
+    endKm: integer("end_km"),
+    fromLocation: text("from_location"),
+    toLocation: text("to_location"),
     createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
     entryAt: timestamp("entry_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
