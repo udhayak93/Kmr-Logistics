@@ -7,14 +7,17 @@ import {
   Truck,
   LogOut,
   Printer,
-  CheckCircle2,
   PlusCircle,
   Loader2,
   RefreshCw,
 } from "lucide-react";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatISTDateTime } from "@/lib/ist";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintPortal,
+  PrintableTokenData,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface TripRow {
@@ -44,9 +47,6 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
   const [filterMode, setFilterMode] = useState<"PENDING" | "ALL">("PENDING");
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [issuingId, setIssuingId] = useState<string | null>(null);
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
-  const [isReprint, setIsReprint] = useState(false);
 
   const loadTrips = useCallback(async () => {
     setLoading(true);
@@ -65,48 +65,17 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
     }
   }, [query, filterMode, tokenType]);
 
+  const { printData, printingKey, printByTripId } = useCombinedBillPrint(() => {
+    void loadTrips();
+  });
+
   useEffect(() => {
     const t = setTimeout(loadTrips, 180);
     return () => clearTimeout(t);
   }, [loadTrips]);
 
-  const handleIssueOrPrint = async (trip: TripRow) => {
-    const existing = isLoad ? trip.loadToken : trip.outToken;
-    if (existing) {
-      setIsReprint(true);
-      setPrintToken(existing);
-      return;
-    }
-
-    setIssuingId(trip.id);
-    try {
-      const res = await fetch("/api/tokens", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tripId: trip.id, tokenType }),
-      });
-      const data = await res.json();
-      if (res.ok && data.token) {
-        setIsReprint(Boolean(data.alreadyExisted));
-        setPrintToken({
-          id: data.token.id,
-          tokenNumber: data.token.tokenNumber,
-          tokenType: data.token.tokenType,
-          createdAt: data.token.createdAt,
-          paymentType: data.token.paymentType,
-          vehicleNumberFormatted: data.token.vehicleNumberFormatted,
-          printCount: data.token.printCount,
-        });
-        loadTrips();
-      }
-    } finally {
-      setIssuingId(null);
-    }
-  };
-
   return (
     <div ref={revealRef} className="space-y-6">
-      {/* Header */}
       <div
         data-gsap="page-header"
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
@@ -126,9 +95,7 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
               {isLoad ? "Load Token — Hitachi Loading" : "OUT Token — Vehicle Exit"}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-              {isLoad
-                ? "Issue unique Load Tokens linked to an existing trip without incrementing trip count."
-                : "Issue unique OUT Tokens sharing the same Trip ID when vehicles exit the yard."}
+              Click PRINT to issue &amp; print both Load Bill (top) and OUT Bill (bottom) together on one A4 Portrait page.
             </p>
           </div>
         </div>
@@ -225,14 +192,13 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
                         : "No matching trips found"}
                     </p>
                     <p className="text-xs text-[var(--text-muted)] mt-1">
-                      Create a new vehicle entry or switch to &ldquo;All Trips&rdquo; to reprint existing tokens.
+                      Create a new trip entry or switch to &ldquo;All Trips&rdquo; to print existing combined bills.
                     </p>
                   </td>
                 </tr>
               ) : (
                 trips.map((trip) => {
-                  const targetToken = isLoad ? trip.loadToken : trip.outToken;
-                  const issuing = issuingId === trip.id;
+                  const issuing = printingKey === trip.id;
 
                   return (
                     <tr
@@ -293,30 +259,16 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          disabled={issuing}
-                          onClick={() => handleIssueOrPrint(trip)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            targetToken
-                              ? "border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
-                              : isLoad
-                                ? "bg-amber-600 text-white hover:bg-amber-500"
-                                : "fg-btn-primary"
-                          }`}
+                          disabled={Boolean(printingKey)}
+                          onClick={() => printByTripId(trip.id)}
+                          className="fg-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-50"
                         >
                           {issuing ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : targetToken ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                           ) : (
                             <Printer className="h-3.5 w-3.5" />
                           )}
-                          <span>
-                            {targetToken
-                              ? `Reprint ${targetToken.tokenNumber}`
-                              : isLoad
-                                ? "Issue Load Token"
-                                : "Issue OUT Token"}
-                          </span>
+                          <span>PRINT</span>
                         </button>
                       </td>
                     </tr>
@@ -328,11 +280,7 @@ export function TokenDispatchClient({ tokenType }: TokenDispatchClientProps) {
         </div>
       </div>
 
-      <TokenPrintModal
-        token={printToken}
-        isReprint={isReprint}
-        onClose={() => setPrintToken(null)}
-      />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }

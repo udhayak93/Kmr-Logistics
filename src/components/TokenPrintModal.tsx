@@ -1,10 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Printer, X, CheckCircle2 } from "lucide-react";
 import { formatTokenIST } from "@/lib/ist";
-import { animatePanelIn } from "@/lib/gsap-utils";
 
 export interface PrintableTokenData {
   id: string;
@@ -16,37 +14,66 @@ export interface PrintableTokenData {
   printCount?: number;
 }
 
-interface TokenPrintModalProps {
-  token: PrintableTokenData | null;
-  isReprint?: boolean;
-  onClose: () => void;
-  onPrinted?: (updatedToken: PrintableTokenData) => void;
+export interface CombinedBillPrintData {
+  tripId?: string;
+  loadToken: PrintableTokenData;
+  outToken: PrintableTokenData;
 }
 
-function TokenSlipContent({ token }: { token: PrintableTokenData }) {
+/**
+ * Single existing KMR Logistics Bill / Token slip layout.
+ * Reused identically for TOP HALF (LOAD TOKEN) and BOTTOM HALF (OUT TOKEN)
+ * on one A4 Portrait sheet.
+ */
+export function TokenSlipContent({ token }: { token: PrintableTokenData }) {
   const tokenHeading = token.tokenType === "LOAD" ? "LOAD TOKEN" : "OUT TOKEN";
 
   return (
-    <div className="bg-white text-slate-950 border-2 border-slate-900 rounded-md p-5 font-sans select-none">
-      {/* Corporate Letterhead */}
-      <div className="text-center border-b-2 border-slate-900 pb-3 mb-3">
-        <div className="text-lg font-extrabold tracking-[0.14em] uppercase text-slate-950">
-          KMR LOGISTICS
+    <div className="kmr-bill-half bg-white text-slate-950 border-2 border-slate-900 rounded-md p-4 font-sans select-none">
+      {/* Corporate Letterhead with Preserved KMR Logistics Logo */}
+      <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2.5 mb-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-slate-900 bg-slate-900 text-white">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M3 6h11v8H3z"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M14 9h4l3 3v2h-7V9z"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <circle cx="7" cy="17" r="2" fill="currentColor" />
+              <circle cx="17" cy="17" r="2" fill="currentColor" />
+            </svg>
+          </div>
+          <div>
+            <div className="text-base font-extrabold tracking-[0.14em] uppercase text-slate-950 leading-none">
+              KMR LOGISTICS
+            </div>
+            <div className="text-[10px] font-bold tracking-[0.24em] uppercase text-slate-700 mt-1 leading-none">
+              UTHUKOTTAI
+            </div>
+          </div>
         </div>
-        <div className="text-xs font-bold tracking-[0.26em] uppercase text-slate-700 mt-0.5">
-          UTHUKOTTAI
-        </div>
-      </div>
 
-      {/* Token Title */}
-      <div className="text-center my-3">
-        <span className="inline-block border-2 border-slate-900 px-4 py-1 text-sm font-black tracking-[0.18em] uppercase bg-slate-100 text-slate-950">
+        <span className="inline-block border-2 border-slate-900 px-3 py-1 text-xs font-black tracking-[0.16em] uppercase bg-slate-100 text-slate-950 whitespace-nowrap">
           {tokenHeading}
         </span>
       </div>
 
       {/* Core Permitted Fields Only (Strictly NO Driver, Mobile, Owner, or Description) */}
-      <div className="space-y-2 text-xs border-y border-dashed border-slate-400 py-3 my-3">
+      <div className="space-y-1.5 text-xs border-y border-dashed border-slate-400 py-2.5 my-2">
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">
             Serial Number
@@ -76,18 +103,18 @@ function TokenSlipContent({ token }: { token: PrintableTokenData }) {
       </div>
 
       {/* Large, Bold, Prominent Vehicle Number — forced single line */}
-      <div className="my-4 py-3.5 px-2 border-2 border-slate-900 bg-slate-50 text-center rounded">
-        <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-600 mb-1">
+      <div className="my-2.5 py-2.5 px-2 border-2 border-slate-900 bg-slate-50 text-center rounded">
+        <div className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-600 mb-0.5">
           Vehicle Number
         </div>
-        <div className="font-mono text-xl sm:text-2xl font-black tracking-[0.06em] text-slate-950 uppercase whitespace-nowrap">
+        <div className="font-mono text-2xl font-black tracking-[0.06em] text-slate-950 uppercase whitespace-nowrap">
           {token.vehicleNumberFormatted}
         </div>
       </div>
 
       {/* Signature Space & Professional Footer */}
-      <div className="mt-7 pt-2">
-        <div className="flex items-end justify-between gap-4 pt-6 border-t border-slate-300 text-[9px] text-slate-700">
+      <div className="mt-4 pt-1">
+        <div className="flex items-end justify-between gap-6 pt-5 border-t border-slate-300 text-[9px] text-slate-700">
           <div className="w-1/2">
             <div className="border-t border-slate-700 pt-1 font-semibold uppercase tracking-wider whitespace-nowrap">
               Operator Signature
@@ -99,7 +126,7 @@ function TokenSlipContent({ token }: { token: PrintableTokenData }) {
             </div>
           </div>
         </div>
-        <div className="mt-4 pt-2 border-t border-dashed border-slate-300 text-center text-[10px] font-semibold tracking-wider text-slate-600 uppercase">
+        <div className="mt-2.5 pt-1.5 border-t border-dashed border-slate-300 text-center text-[9px] font-semibold tracking-wider text-slate-600 uppercase">
           KMR LOGISTICS • UTHUKOTTAI • GATE PASS
         </div>
       </div>
@@ -107,153 +134,156 @@ function TokenSlipContent({ token }: { token: PrintableTokenData }) {
   );
 }
 
-export function TokenPrintModal({
-  token,
-  isReprint = false,
-  onClose,
-  onPrinted,
-}: TokenPrintModalProps) {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const [printing, setPrinting] = useState(false);
-  const [printSuccess, setPrintSuccess] = useState(false);
+/**
+ * Combined A4 Portrait Sheet:
+ * TOP HALF  -> Complete LOAD BILL
+ * BOTTOM HALF -> Complete OUT BILL
+ */
+export function CombinedA4BillSheet({ data }: { data: CombinedBillPrintData }) {
+  return (
+    <div className="kmr-combined-sheet bg-white text-slate-950">
+      {/* TOP HALF — LOAD BILL */}
+      <TokenSlipContent token={data.loadToken} />
+
+      {/* Clean A4 Separation / Cut Line */}
+      <div className="kmr-cut-divider">
+        <div className="w-full flex items-center gap-3 text-[9px] font-bold uppercase tracking-[0.22em] text-slate-500">
+          <div className="flex-1 border-t border-dashed border-slate-400" />
+          <span className="whitespace-nowrap">KMR LOGISTICS • LOAD BILL (TOP) / OUT BILL (BOTTOM)</span>
+          <div className="flex-1 border-t border-dashed border-slate-400" />
+        </div>
+      </div>
+
+      {/* BOTTOM HALF — OUT BILL */}
+      <TokenSlipContent token={data.outToken} />
+    </div>
+  );
+}
+
+export function CombinedBillPrintPortal({
+  data,
+}: {
+  data: CombinedBillPrintData | null;
+}) {
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false
   );
 
+  if (!mounted || !data || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div id="kmr-print-root">
+      <CombinedA4BillSheet data={data} />
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * Unified single-action PRINT controller.
+ * Fetches/issues both LOAD + OUT bills for a trip without duplication,
+ * renders the combined A4 Portrait sheet, and opens ONE browser print dialog.
+ */
+export function useCombinedBillPrint(
+  onPrinted?: (data: CombinedBillPrintData) => void
+) {
+  const [printData, setPrintData] = useState<CombinedBillPrintData | null>(null);
+  const [printingKey, setPrintingKey] = useState<string | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
+
   useEffect(() => {
-    if (token && panelRef.current) {
-      animatePanelIn(panelRef.current);
-    }
-  }, [token]);
+    return () => {
+      document.body.classList.remove("printing-token");
+    };
+  }, []);
 
-  if (!token) return null;
-
-  const handlePrint = async () => {
-    setPrinting(true);
-    try {
-      let latestToken = token;
-      if (isReprint) {
-        const res = await fetch(`/api/tokens/${token.id}/reprint`, {
-          method: "POST",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.token) {
-            latestToken = { ...token, printCount: data.token.printCount };
-            onPrinted?.(latestToken);
-          }
-        }
-      }
-
+  const triggerSinglePrintDialog = useCallback(
+    (combined: CombinedBillPrintData) => {
+      setPrintData(combined);
       document.body.classList.add("printing-token");
 
+      let cleaned = false;
       const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
         document.body.classList.remove("printing-token");
+        setPrintingKey(null);
         window.removeEventListener("afterprint", cleanup);
       };
 
       window.addEventListener("afterprint", cleanup);
-      setTimeout(() => {
-        window.print();
-        setPrintSuccess(true);
-        setPrinting(false);
-        setTimeout(cleanup, 1500);
-      }, 60);
-    } catch {
-      document.body.classList.remove("printing-token");
-      setPrinting(false);
-    }
-  };
-
-  const printPortal =
-    mounted && typeof document !== "undefined"
-      ? createPortal(
-          <div id="kmr-print-root">
-            <TokenSlipContent token={token} />
-          </div>,
-          document.body
-        )
-      : null;
-
-  return (
-    <>
-      <div
-        className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Token Print Preview"
-      >
-        <div
-          ref={panelRef}
-          className="w-full max-w-md corporate-card overflow-hidden bg-[var(--bg-surface-solid)]"
-        >
-          <div className="h-1 w-full fg-prism-bar" />
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-subtle)]">
-            <div>
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                {token.tokenType === "LOAD" ? "Load Token" : "OUT Token"} Print Preview
-              </h3>
-              <p className="text-xs text-[var(--text-muted)]">
-                {isReprint
-                  ? "Reprinting preserves original serial and IST timestamp"
-                  : "Ready for thermal or A4/A5 gate pass printing"}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPrintSuccess(false);
-                onClose();
-              }}
-              className="rounded-xl p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
-              aria-label="Close print preview"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="p-5 bg-[var(--bg-surface-muted)]/60 max-h-[70vh] overflow-y-auto">
-            <div className="mx-auto max-w-[340px] shadow-lg rounded-md overflow-hidden">
-              <TokenSlipContent token={token} />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-[var(--border-subtle)]">
-            <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-              {printSuccess && (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Print dialog triggered</span>
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPrintSuccess(false);
-                  onClose();
-                }}
-                className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={handlePrint}
-                disabled={printing}
-                className="fg-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl disabled:opacity-60"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                {printing ? "Preparing..." : isReprint ? "Reprint Token" : "Print Token"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      {printPortal}
-    </>
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.print();
+          onPrinted?.(combined);
+          setTimeout(cleanup, 1200);
+        });
+      });
+    },
+    [onPrinted]
   );
+
+  const printByTripId = useCallback(
+    async (tripId: string, keyOverride?: string) => {
+      if (printingKey) return null;
+      const key = keyOverride || tripId;
+      setPrintingKey(key);
+      setPrintError(null);
+
+      try {
+        const res = await fetch("/api/tokens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tripId, tokenType: "BOTH" }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.loadToken || !json.outToken) {
+          throw new Error(json.error || "Failed to prepare combined Load & OUT bills");
+        }
+
+        const combined: CombinedBillPrintData = {
+          tripId,
+          loadToken: {
+            id: json.loadToken.id,
+            tokenNumber: json.loadToken.tokenNumber,
+            tokenType: "LOAD",
+            createdAt: json.loadToken.createdAt,
+            paymentType: json.loadToken.paymentType,
+            vehicleNumberFormatted: json.loadToken.vehicleNumberFormatted,
+            printCount: json.loadToken.printCount,
+          },
+          outToken: {
+            id: json.outToken.id,
+            tokenNumber: json.outToken.tokenNumber,
+            tokenType: "OUT",
+            createdAt: json.outToken.createdAt,
+            paymentType: json.outToken.paymentType,
+            vehicleNumberFormatted: json.outToken.vehicleNumberFormatted,
+            printCount: json.outToken.printCount,
+          },
+        };
+
+        triggerSinglePrintDialog(combined);
+        return combined;
+      } catch (err) {
+        document.body.classList.remove("printing-token");
+        setPrintingKey(null);
+        setPrintError(
+          err instanceof Error ? err.message : "Failed to prepare combined bill"
+        );
+        return null;
+      }
+    },
+    [printingKey, triggerSinglePrintDialog]
+  );
+
+  return {
+    printData,
+    printingKey,
+    printError,
+    printByTripId,
+    triggerSinglePrintDialog,
+  };
 }

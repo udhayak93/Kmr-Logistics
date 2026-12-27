@@ -25,7 +25,7 @@ export interface CreateTripInput {
   remarks?: string;
   paymentType: "CASH" | "CREDIT";
   amount?: number | string;
-  issueToken?: "NONE" | "LOAD" | "OUT";
+  issueToken?: "NONE" | "LOAD" | "OUT" | "BOTH";
   idempotencyKey?: string;
   userId?: string | null;
 }
@@ -207,10 +207,10 @@ export async function createTripTransaction(input: CreateTripInput) {
     const serialDisplay = String(serialNumber).padStart(4, "0");
 
     const initialStatus =
-      input.issueToken === "LOAD"
-        ? "LOADED"
-        : input.issueToken === "OUT"
-          ? "EXITED"
+      input.issueToken === "BOTH" || input.issueToken === "OUT"
+        ? "EXITED"
+        : input.issueToken === "LOAD"
+          ? "LOADED"
           : "ENTERED";
 
     // Entry timestamp respects selected tripDate (using current IST time of day if today, or noon IST for backdated entries)
@@ -276,12 +276,19 @@ export async function createTripTransaction(input: CreateTripInput) {
       recordedByUserId: input.userId || null,
     });
 
-    // 8. Optionally issue immediate Load or OUT Token sharing this exact Trip ID
+    // 8. Optionally issue immediate Load, OUT, or BOTH Tokens sharing this exact Trip ID
     const createdTokens = [];
-    if (input.issueToken === "LOAD" || input.issueToken === "OUT") {
+    const typesToIssue: Array<"LOAD" | "OUT"> =
+      input.issueToken === "BOTH"
+        ? ["LOAD", "OUT"]
+        : input.issueToken === "LOAD" || input.issueToken === "OUT"
+          ? [input.issueToken]
+          : [];
+
+    for (const tokenType of typesToIssue) {
       const seqName =
-        input.issueToken === "LOAD" ? "load_token_serial_seq" : "out_token_serial_seq";
-      const prefix = input.issueToken === "LOAD" ? "LT" : "OT";
+        tokenType === "LOAD" ? "load_token_serial_seq" : "out_token_serial_seq";
+      const prefix = tokenType === "LOAD" ? "LT" : "OT";
       const tokenSeqRes = await tx.execute(
         sql.raw(`SELECT nextval('${seqName}')::int AS seq`)
       );
@@ -293,7 +300,7 @@ export async function createTripTransaction(input: CreateTripInput) {
         .values({
           tripId: createdTrip.id,
           vehicleId: vehicleRow.id,
-          tokenType: input.issueToken,
+          tokenType,
           serialNumber: tokenSeq,
           tokenNumber,
           vehicleNumberFormatted: vehicleRow.vehicleNumberFormatted,
@@ -311,6 +318,8 @@ export async function createTripTransaction(input: CreateTripInput) {
     return {
       trip: { ...createdTrip, amount: Number(createdTrip.amount) },
       tokens: createdTokens,
+      loadToken: createdTokens.find((t) => t.tokenType === "LOAD") ?? null,
+      outToken: createdTokens.find((t) => t.tokenType === "OUT") ?? null,
       deduplicated: false,
     };
   });
@@ -390,6 +399,120 @@ export async function issueTokenForTrip(params: {
     return {
       token: createdToken,
       alreadyExisted: false,
+    };
+  });
+}
+
+/**
+ * Ensures both LOAD and OUT bills/tokens exist for a given Trip ID without
+ * duplicating existing tokens or incrementing trip count, and increments
+ * printCount when reprinting existing bills.
+ */
+export async function issueCombinedTokensForTrip(params: {
+  tripId: string;
+  userId?: string | null;
+}) {
+  await ensureDatabaseReady();
+  const db = getDb();
+  const now = new Date();
+
+  return db.transaction(async (tx) => {
+    const tripRes = await tx.execute(
+      sql`SELECT id, vehicle_id, vehicle_number_formatted, payment_type, status FROM trips WHERE id = ${params.tripId} FOR UPDATE`
+    );
+
+    if (tripRes.rows.length === 0) {
+      throw new Error("Trip not found.");
+    }
+
+    const tripRow = tripRes.rows[0];
+    const existingRows = await tx
+      .select()
+      .from(tokens)
+      .where(eq(tokens.tripId, params.tripId));
+
+    let loadToken = existingRows.find((t) => t.tokenType === "LOAD") ?? null;
+    let outToken = existingRows.find((t) => t.tokenType === "OUT") ?? null;
+
+    if (loadToken) {
+      const [updated] = await tx
+        .update(tokens)
+        .set({
+          printCount: sql`${tokens.printCount} + 1`,
+          lastPrintedAt: now,
+        })
+        .where(eq(tokens.id, loadToken.id))
+        .returning();
+      loadToken = updated;
+    } else {
+      const seqRes = await tx.execute(
+        sql`SELECT nextval('load_token_serial_seq')::int AS seq`
+      );
+      const tokenSeq = Number(seqRes.rows[0].seq);
+      const [created] = await tx
+        .insert(tokens)
+        .values({
+          tripId: params.tripId,
+          vehicleId: String(tripRow.vehicle_id),
+          tokenType: "LOAD",
+          serialNumber: tokenSeq,
+          tokenNumber: `LT-${String(tokenSeq).padStart(4, "0")}`,
+          vehicleNumberFormatted: String(tripRow.vehicle_number_formatted),
+          paymentType: String(tripRow.payment_type),
+          printCount: 1,
+          lastPrintedAt: now,
+          issuedByUserId: params.userId || null,
+          createdAt: now,
+        })
+        .returning();
+      loadToken = created;
+    }
+
+    if (outToken) {
+      const [updated] = await tx
+        .update(tokens)
+        .set({
+          printCount: sql`${tokens.printCount} + 1`,
+          lastPrintedAt: now,
+        })
+        .where(eq(tokens.id, outToken.id))
+        .returning();
+      outToken = updated;
+    } else {
+      const seqRes = await tx.execute(
+        sql`SELECT nextval('out_token_serial_seq')::int AS seq`
+      );
+      const tokenSeq = Number(seqRes.rows[0].seq);
+      const [created] = await tx
+        .insert(tokens)
+        .values({
+          tripId: params.tripId,
+          vehicleId: String(tripRow.vehicle_id),
+          tokenType: "OUT",
+          serialNumber: tokenSeq,
+          tokenNumber: `OT-${String(tokenSeq).padStart(4, "0")}`,
+          vehicleNumberFormatted: String(tripRow.vehicle_number_formatted),
+          paymentType: String(tripRow.payment_type),
+          printCount: 1,
+          lastPrintedAt: now,
+          issuedByUserId: params.userId || null,
+          createdAt: now,
+        })
+        .returning();
+      outToken = created;
+    }
+
+    if (tripRow.status !== "EXITED") {
+      await tx
+        .update(trips)
+        .set({ status: "EXITED", updatedAt: now })
+        .where(eq(trips.id, params.tripId));
+    }
+
+    return {
+      loadToken,
+      outToken,
+      alreadyExisted: existingRows.length === 2,
     };
   });
 }

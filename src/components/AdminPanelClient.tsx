@@ -24,7 +24,10 @@ import {
 } from "lucide-react";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintPortal,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 import { FleetVehicleInput } from "./FleetVehicleInput";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
@@ -141,8 +144,6 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [users, setUsers] = useState<UserRecord[]>([]);
 
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
-
   // Generic Create/Edit modal state
   const [modalMode, setModalMode] = useState<{
     tab: AdminTab;
@@ -235,6 +236,11 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
       setLoading(false);
     }
   }, [tab, page, q]);
+
+  const { printData, printingKey, printByTripId } = useCombinedBillPrint(() => {
+    void loadCounts();
+    void loadTabData();
+  });
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -687,6 +693,15 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                         <button
                           type="button"
+                          disabled={Boolean(printingKey)}
+                          onClick={() => printByTripId(tr.id)}
+                          className="fg-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span>PRINT</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditTrip(tr)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]"
                         >
@@ -755,10 +770,12 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                         <button
                           type="button"
-                          onClick={() => setPrintToken(tk)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]"
+                          disabled={Boolean(printingKey)}
+                          onClick={() => printByTripId(tk.tripId, tk.id)}
+                          className="fg-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
                         >
                           <Printer className="h-3.5 w-3.5" />
+                          <span>PRINT</span>
                         </button>
                         <button
                           type="button"
@@ -1271,6 +1288,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                         className="w-full corporate-input px-2.5 py-2"
                       >
                         <option value="NONE">None</option>
+                        <option value="BOTH">Combined (LOAD + OUT)</option>
                         <option value="LOAD">LOAD</option>
                         <option value="OUT">OUT</option>
                       </select>
@@ -1605,11 +1623,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
         </div>
       )}
 
-      <TokenPrintModal
-        token={printToken}
-        isReprint={true}
-        onClose={() => setPrintToken(null)}
-      />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }

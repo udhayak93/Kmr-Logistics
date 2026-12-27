@@ -14,7 +14,11 @@ import { formatINR, formatISTDateTime, getISTDateString } from "@/lib/ist";
 import { downloadCsv } from "@/lib/csv-export";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintPortal,
+  PrintableTokenData,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 
 interface TripHistoryItem {
   id: string;
@@ -51,7 +55,6 @@ export function TripHistoryClient() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
 
   const fetchTrips = useCallback(async () => {
     setLoading(true);
@@ -72,6 +75,10 @@ export function TripHistoryClient() {
       setLoading(false);
     }
   }, [page, q, dateFilter, paymentType]);
+
+  const { printData, printingKey, printByTripId } = useCombinedBillPrint(() => {
+    void fetchTrips();
+  });
 
   useEffect(() => {
     const t = setTimeout(fetchTrips, 180);
@@ -276,30 +283,28 @@ export function TripHistoryClient() {
                       )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        {tr.loadToken && (
-                          <button
-                            type="button"
-                            onClick={() => setPrintToken(tr.loadToken)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                          >
-                            <Printer className="h-3 w-3" />
-                            <span>{tr.loadToken.tokenNumber}</span>
-                          </button>
-                        )}
-                        {tr.outToken && (
-                          <button
-                            type="button"
-                            onClick={() => setPrintToken(tr.outToken)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                          >
-                            <Printer className="h-3 w-3" />
-                            <span>{tr.outToken.tokenNumber}</span>
-                          </button>
-                        )}
-                        {!tr.loadToken && !tr.outToken && (
-                          <span className="text-[var(--text-muted)]">—</span>
-                        )}
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+                          {tr.loadToken && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                              {tr.loadToken.tokenNumber}
+                            </span>
+                          )}
+                          {tr.outToken && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                              {tr.outToken.tokenNumber}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(printingKey)}
+                          onClick={() => printByTripId(tr.id)}
+                          className="fg-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                        >
+                          <Printer className="h-3 w-3" />
+                          <span>PRINT</span>
+                        </button>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -348,7 +353,7 @@ export function TripHistoryClient() {
         </div>
       </div>
 
-      <TokenPrintModal token={printToken} isReprint={true} onClose={() => setPrintToken(null)} />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }

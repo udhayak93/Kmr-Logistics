@@ -10,7 +10,11 @@ import {
 } from "lucide-react";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatISTDateTime } from "@/lib/ist";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintPortal,
+  PrintableTokenData,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface TokenHistoryItem extends PrintableTokenData {
@@ -37,7 +41,6 @@ export function TokenHistoryClient() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
 
   const fetchTokens = useCallback(async () => {
     setLoading(true);
@@ -62,6 +65,10 @@ export function TokenHistoryClient() {
       setLoading(false);
     }
   }, [page, tokenType, paymentType, q, dateFilter]);
+
+  const { printData, printingKey, printByTripId } = useCombinedBillPrint(() => {
+    void fetchTokens();
+  });
 
   useEffect(() => {
     const t = setTimeout(fetchTokens, 180);
@@ -182,7 +189,7 @@ export function TokenHistoryClient() {
                 <th className="py-3 px-4">Payment</th>
                 <th className="py-3 px-4">Created (IST)</th>
                 <th className="py-3 px-4 text-center">Prints</th>
-                <th className="py-3 px-4 text-right">Reprint</th>
+                <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
@@ -249,11 +256,12 @@ export function TokenHistoryClient() {
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => setPrintToken(tk)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+                        disabled={Boolean(printingKey)}
+                        onClick={() => printByTripId(tk.tripId, tk.id)}
+                        className="fg-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-50"
                       >
                         <Printer className="h-3.5 w-3.5" />
-                        <span>Reprint</span>
+                        <span>PRINT</span>
                       </button>
                     </td>
                   </tr>
@@ -289,20 +297,7 @@ export function TokenHistoryClient() {
         </div>
       </div>
 
-      <TokenPrintModal
-        token={printToken}
-        isReprint={true}
-        onClose={() => setPrintToken(null)}
-        onPrinted={(updated) => {
-          setItems((prev) =>
-            prev.map((item) =>
-              item.id === updated.id
-                ? { ...item, printCount: updated.printCount ?? item.printCount + 1 }
-                : item
-            )
-          );
-        }}
-      />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }

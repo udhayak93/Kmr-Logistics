@@ -25,7 +25,10 @@ import {
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatINR, formatISTDateTime, getISTDateString } from "@/lib/ist";
 import { downloadCsv } from "@/lib/csv-export";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintPortal,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
 interface FleetVehicleRow {
@@ -97,7 +100,6 @@ export function DashboardClient({ userRole = "staff" }: { userRole?: string }) {
   const [data, setData] = useState<FleetDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
 
   const revealRef = usePageReveal([Boolean(data)]);
 
@@ -184,26 +186,9 @@ export function DashboardClient({ userRole = "staff" }: { userRole?: string }) {
     },
   ];
 
-  const handleQuickTokenOpen = async (tripId: string, tokenType: "LOAD" | "OUT") => {
-    const res = await fetch("/api/tokens", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tripId, tokenType }),
-    });
-    const json = await res.json();
-    if (res.ok && json.token) {
-      setPrintToken({
-        id: json.token.id,
-        tokenNumber: json.token.tokenNumber,
-        tokenType: json.token.tokenType,
-        createdAt: json.token.createdAt,
-        paymentType: json.token.paymentType,
-        vehicleNumberFormatted: json.token.vehicleNumberFormatted,
-        printCount: json.token.printCount,
-      });
-      void loadDashboard();
-    }
-  };
+  const { printData, printingKey, printByTripId } = useCombinedBillPrint(() => {
+    void loadDashboard();
+  });
 
   const handleExportFleetCsv = () => {
     if (!data) return;
@@ -665,30 +650,28 @@ export function DashboardClient({ userRole = "staff" }: { userRole?: string }) {
                           : trip.paymentType}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+                            {trip.loadTokenNumber && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                                {trip.loadTokenNumber}
+                              </span>
+                            )}
+                            {trip.outTokenNumber && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                                {trip.outTokenNumber}
+                              </span>
+                            )}
+                          </div>
                           <button
                             type="button"
-                            onClick={() => handleQuickTokenOpen(trip.id, "LOAD")}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border ${
-                              trip.loadTokenNumber
-                                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                                : "border-[var(--border-strong)] text-[var(--text-secondary)]"
-                            }`}
+                            disabled={Boolean(printingKey)}
+                            onClick={() => printByTripId(trip.id)}
+                            className="fg-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                            title="Print combined Load & OUT bills on one A4 page"
                           >
                             <Printer className="h-3 w-3" />
-                            <span>{trip.loadTokenNumber || "Load"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickTokenOpen(trip.id, "OUT")}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border ${
-                              trip.outTokenNumber
-                                ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                                : "border-[var(--border-strong)] text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            <Printer className="h-3 w-3" />
-                            <span>{trip.outTokenNumber || "OUT"}</span>
+                            <span>PRINT</span>
                           </button>
                         </div>
                       </td>
@@ -704,11 +687,7 @@ export function DashboardClient({ userRole = "staff" }: { userRole?: string }) {
         </div>
       </div>
 
-      <TokenPrintModal
-        token={printToken}
-        isReprint={Boolean(printToken && (printToken.printCount ?? 0) > 1)}
-        onClose={() => setPrintToken(null)}
-      />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }

@@ -232,7 +232,11 @@ export async function POST(req: NextRequest) {
       paymentType: body.paymentType === "CREDIT" ? "CREDIT" : "CASH",
       amount: body.amount ?? 0,
       issueToken:
-        body.issueToken === "LOAD" || body.issueToken === "OUT" ? body.issueToken : "NONE",
+        body.issueToken === "BOTH" ||
+        body.issueToken === "LOAD" ||
+        body.issueToken === "OUT"
+          ? body.issueToken
+          : "NONE",
       idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
       userId: guard.session.user.id,
     });

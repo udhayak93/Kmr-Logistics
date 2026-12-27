@@ -3,7 +3,10 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
 import { requireApiSession } from "@/lib/session";
-import { issueTokenForTrip } from "@/lib/queries/trip-service";
+import {
+  issueTokenForTrip,
+  issueCombinedTokensForTrip,
+} from "@/lib/queries/trip-service";
 import { getISTDayBounds } from "@/lib/ist";
 
 export async function GET(req: NextRequest) {
@@ -134,13 +137,28 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const tripId = String(body.tripId || "").trim();
-    const tokenType = body.tokenType === "OUT" ? "OUT" : body.tokenType === "LOAD" ? "LOAD" : null;
+    const tokenType =
+      body.tokenType === "BOTH"
+        ? "BOTH"
+        : body.tokenType === "OUT"
+          ? "OUT"
+          : body.tokenType === "LOAD"
+            ? "LOAD"
+            : null;
 
     if (!tripId || !tokenType) {
       return NextResponse.json(
-        { error: "Valid tripId and tokenType (LOAD or OUT) are required." },
+        { error: "Valid tripId and tokenType (LOAD, OUT, or BOTH) are required." },
         { status: 400 }
       );
+    }
+
+    if (tokenType === "BOTH") {
+      const result = await issueCombinedTokensForTrip({
+        tripId,
+        userId: session.user.id,
+      });
+      return NextResponse.json(result, { status: result.alreadyExisted ? 200 : 201 });
     }
 
     const result = await issueTokenForTrip({

@@ -19,7 +19,11 @@ import {
   PlusCircle,
 } from "lucide-react";
 import { FleetVehicleInput, VehicleSuggestion } from "./FleetVehicleInput";
-import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
+import {
+  CombinedBillPrintData,
+  CombinedBillPrintPortal,
+  useCombinedBillPrint,
+} from "./TokenPrintModal";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatTokenIST, getISTDateString } from "@/lib/ist";
 
@@ -59,14 +63,33 @@ export function NewEntryClient() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<{
+    tripId: string;
     serialDisplay: string;
     tripNumber: number;
     vehicleNumberFormatted: string;
     ownerCompanyName: string;
     driverName: string;
-    token?: PrintableTokenData | null;
+    loadTokenNumber?: string;
+    outTokenNumber?: string;
   } | null>(null);
-  const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
+
+  const {
+    printData,
+    printingKey,
+    printError,
+    printByTripId,
+    triggerSinglePrintDialog,
+  } = useCombinedBillPrint((printed) => {
+    setSuccessInfo((prev) =>
+      prev && prev.tripId === printed.tripId
+        ? {
+            ...prev,
+            loadTokenNumber: printed.loadToken.tokenNumber,
+            outTokenNumber: printed.outToken.tokenNumber,
+          }
+        : prev
+    );
+  });
 
   useEffect(() => {
     const tick = () => setIstNow(formatTokenIST(new Date()));
@@ -110,6 +133,7 @@ export function NewEntryClient() {
     setRtoCode(parts.rtoCode);
     setSeriesCode(parts.seriesCode);
     setLastFour(parts.lastFour);
+    setSuccessInfo(null);
 
     if (selectedVehicle) {
       const normalized = [parts.stateCode, parts.rtoCode, parts.seriesCode, parts.lastFour]
@@ -129,25 +153,25 @@ export function NewEntryClient() {
     setSeriesCode(v.seriesCode);
     setLastFour(v.lastFour);
     setSelectedDriverId(v.driverId || "");
+    setSuccessInfo(null);
     setError(null);
   };
 
   const handlePaymentTypeChange = (next: "CASH" | "CREDIT") => {
     setPaymentType(next);
+    setSuccessInfo(null);
     if (amount === defaultCash || amount === defaultCredit || amount === "0") {
       setAmount(next === "CASH" ? defaultCash : defaultCredit);
     }
   };
 
-  const resetForm = (keepSelectedVehicle = false) => {
-    if (!keepSelectedVehicle) {
-      setStateCode(defaultState);
-      setRtoCode("");
-      setSeriesCode("");
-      setLastFour("");
-      setSelectedVehicle(null);
-      setSelectedDriverId("");
-    }
+  const resetForm = (clearSuccess = true) => {
+    setStateCode(defaultState);
+    setRtoCode("");
+    setSeriesCode("");
+    setLastFour("");
+    setSelectedVehicle(null);
+    setSelectedDriverId("");
     setTripDate(getISTDateString());
     setStartingLocation("KMR Hub, Uthukottai");
     setDestination("");
@@ -156,6 +180,7 @@ export function NewEntryClient() {
     setPaymentType("CASH");
     setAmount(defaultCash);
     setError(null);
+    if (clearSuccess) setSuccessInfo(null);
   };
 
   const activeTripDriver =
@@ -170,13 +195,23 @@ export function NewEntryClient() {
         }
       : null);
 
-  const submitEntry = async (issueToken: "NONE" | "LOAD" | "OUT") => {
-    if (submitting) return;
+  const submitEntry = async (issueCombinedOnSave: boolean) => {
+    if (submitting || printingKey) return;
     setError(null);
+
+    // If user just saved this trip via Save Trip and now clicks the single PRINT button,
+    // print that saved transaction directly without creating a duplicate trip.
+    if (issueCombinedOnSave && successInfo && !selectedVehicle) {
+      await printByTripId(successInfo.tripId, "entry-print");
+      return;
+    }
+
     setSuccessInfo(null);
 
     if (!selectedVehicle) {
-      setError("Vehicle not registered. Please select a registered vehicle from suggestions or register it first.");
+      setError(
+        "Vehicle not registered. Please select a registered vehicle from suggestions or register it first."
+      );
       return;
     }
     if (!startingLocation.trim() || !destination.trim()) {
@@ -204,7 +239,7 @@ export function NewEntryClient() {
           remarks: remarks.trim(),
           paymentType,
           amount: Number(amount || 0),
-          issueToken,
+          issueToken: issueCombinedOnSave ? "BOTH" : "NONE",
           idempotencyKey,
         }),
       });
@@ -214,50 +249,60 @@ export function NewEntryClient() {
         throw new Error(data.error || "Failed to save trip entry");
       }
 
-      const issued = data.tokens?.[0] || null;
-      const printable: PrintableTokenData | null = issued
-        ? {
-            id: issued.id,
-            tokenNumber: issued.tokenNumber,
-            tokenType: issued.tokenType,
-            createdAt: issued.createdAt,
-            paymentType: issued.paymentType,
-            vehicleNumberFormatted: issued.vehicleNumberFormatted,
-            printCount: issued.printCount,
-          }
-        : null;
+      const loadTok =
+        data.loadToken ||
+        data.tokens?.find((t: { tokenType: string }) => t.tokenType === "LOAD") ||
+        null;
+      const outTok =
+        data.outToken ||
+        data.tokens?.find((t: { tokenType: string }) => t.tokenType === "OUT") ||
+        null;
 
       setSuccessInfo({
+        tripId: data.trip.id,
         serialDisplay: data.trip.serialDisplay,
         tripNumber: data.trip.tripNumber,
         vehicleNumberFormatted: data.trip.vehicleNumberFormatted,
         ownerCompanyName: data.trip.belongsTo,
         driverName: data.trip.driverName,
-        token: printable,
+        loadTokenNumber: loadTok?.tokenNumber,
+        outTokenNumber: outTok?.tokenNumber,
       });
 
-      // Update local trip count immediately so logging another trip today shows next trip number
-      setSelectedVehicle((prev) =>
-        prev
-          ? {
-              ...prev,
-              totalTrips: data.trip.tripNumber,
-            }
-          : null
-      );
-
-      if (printable) {
-        setPrintToken(printable);
-      }
-
-      // Reset route fields while preserving vehicle selection option or allowing clear
       resetForm(false);
+
+      if (issueCombinedOnSave && loadTok && outTok) {
+        const combined: CombinedBillPrintData = {
+          tripId: data.trip.id,
+          loadToken: {
+            id: loadTok.id,
+            tokenNumber: loadTok.tokenNumber,
+            tokenType: "LOAD",
+            createdAt: loadTok.createdAt,
+            paymentType: loadTok.paymentType,
+            vehicleNumberFormatted: loadTok.vehicleNumberFormatted,
+            printCount: loadTok.printCount,
+          },
+          outToken: {
+            id: outTok.id,
+            tokenNumber: outTok.tokenNumber,
+            tokenType: "OUT",
+            createdAt: outTok.createdAt,
+            paymentType: outTok.paymentType,
+            vehicleNumberFormatted: outTok.vehicleNumberFormatted,
+            printCount: outTok.printCount,
+          },
+        };
+        triggerSinglePrintDialog(combined);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save trip entry");
     } finally {
       setSubmitting(false);
     }
   };
+
+  const canPrint = Boolean(selectedVehicle) || Boolean(successInfo);
 
   return (
     <div ref={revealRef} className="max-w-5xl mx-auto space-y-6">
@@ -290,40 +335,28 @@ export function NewEntryClient() {
       </div>
 
       {successInfo && (
-        <div className="corporate-card p-4 border-emerald-500/40 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 text-emerald-800 dark:text-emerald-200">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
-            <div className="text-xs sm:text-sm">
-              <p className="font-semibold">
-                Trip Serial #{successInfo.serialDisplay} saved for{" "}
-                <span className="font-mono">{successInfo.vehicleNumberFormatted}</span> (Trip #
-                {successInfo.tripNumber})
-              </p>
-              <p className="text-xs mt-0.5 opacity-90">
-                Owner: {successInfo.ownerCompanyName} • Driver: {successInfo.driverName}
-                {successInfo.token
-                  ? ` • Token: ${successInfo.token.tokenNumber}`
-                  : ""}
-              </p>
-            </div>
+        <div className="corporate-card p-4 border-emerald-500/40 bg-emerald-500/10 flex items-start gap-2.5 text-emerald-800 dark:text-emerald-200">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
+          <div className="text-xs sm:text-sm">
+            <p className="font-semibold">
+              Trip Serial #{successInfo.serialDisplay} saved for{" "}
+              <span className="font-mono">{successInfo.vehicleNumberFormatted}</span> (Trip #
+              {successInfo.tripNumber})
+            </p>
+            <p className="text-xs mt-0.5 opacity-90">
+              Owner: {successInfo.ownerCompanyName} • Driver: {successInfo.driverName}
+              {successInfo.loadTokenNumber && successInfo.outTokenNumber
+                ? ` • Combined Bills: ${successInfo.loadTokenNumber} (Top) & ${successInfo.outTokenNumber} (Bottom)`
+                : " • Click PRINT below to issue & print combined Load + OUT bills on one A4 sheet."}
+            </p>
           </div>
-          {successInfo.token && (
-            <button
-              type="button"
-              onClick={() => setPrintToken(successInfo.token!)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-600 shrink-0"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>Print {successInfo.token.tokenNumber}</span>
-            </button>
-          )}
         </div>
       )}
 
-      {error && (
+      {(error || printError) && (
         <div className="corporate-card p-4 border-red-500/40 bg-red-500/10 flex items-start gap-2.5 text-xs sm:text-sm text-red-700 dark:text-red-300">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <span>{error || printError}</span>
         </div>
       )}
 
@@ -342,7 +375,7 @@ export function NewEntryClient() {
             strictRegisteredMode={true}
           />
 
-          {/* Auto-Fetched Database Details Card (Vehicle + Owner + Driver) */}
+          {/* Auto-Fetched Database Details Card */}
           {selectedVehicle && (
             <div className="rounded-2xl border border-[#6555D9]/30 bg-[var(--bg-surface-muted)]/60 p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -350,12 +383,14 @@ export function NewEntryClient() {
                   Auto-Fetched Fleet Details (Database Verified)
                 </h2>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  Completed Trips: <strong className="font-mono text-[var(--text-primary)]">{selectedVehicle.totalTrips}</strong>
+                  Completed Trips:{" "}
+                  <strong className="font-mono text-[var(--text-primary)]">
+                    {selectedVehicle.totalTrips}
+                  </strong>
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
-                {/* Vehicle Card */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     <Truck className="h-3.5 w-3.5 text-sky-500" />
@@ -369,7 +404,6 @@ export function NewEntryClient() {
                   </div>
                 </div>
 
-                {/* Owner Card */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     <Building2 className="h-3.5 w-3.5 text-[#6555D9]" />
@@ -379,7 +413,9 @@ export function NewEntryClient() {
                     {selectedVehicle.ownerCompanyName}
                   </div>
                   <div className="text-[var(--text-secondary)] space-y-0.5">
-                    <div>Owner: <strong>{selectedVehicle.ownerName}</strong></div>
+                    <div>
+                      Owner: <strong>{selectedVehicle.ownerName}</strong>
+                    </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono">{selectedVehicle.ownerMobile || "—"}</span>
                       <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-muted)]">
@@ -389,7 +425,6 @@ export function NewEntryClient() {
                   </div>
                 </div>
 
-                {/* Driver Card */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     <UserCheck className="h-3.5 w-3.5 text-[#12A89A]" />
@@ -557,16 +592,16 @@ export function NewEntryClient() {
             </div>
 
             <div className="text-xs text-[var(--text-muted)]">
-              Multiple trips for the same vehicle on the same date are supported automatically.
+              Clicking <strong className="text-[var(--text-primary)]">PRINT</strong> prints Load Bill (top) &amp; OUT Bill (bottom) on one A4 Portrait sheet.
             </div>
           </div>
 
-          {/* Action Buttons */}
+          {/* Action Buttons — ONLY ONE PRINT BUTTON */}
           <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => resetForm(false)}
-              disabled={submitting}
+              onClick={() => resetForm(true)}
+              disabled={submitting || Boolean(printingKey)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-medium border border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -576,39 +611,37 @@ export function NewEntryClient() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                disabled={submitting || !selectedVehicle}
-                onClick={() => submitEntry("NONE")}
+                disabled={submitting || !selectedVehicle || Boolean(printingKey)}
+                onClick={() => submitEntry(false)}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {submitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
                 <span>Save Trip</span>
               </button>
 
               <button
                 type="button"
-                disabled={submitting || !selectedVehicle}
-                onClick={() => submitEntry("LOAD")}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-500 transition-colors shadow-xs disabled:opacity-50"
+                disabled={submitting || !canPrint || Boolean(printingKey)}
+                onClick={() => submitEntry(true)}
+                className="fg-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
-                <span>Save Trip &amp; LOAD Token</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={submitting || !selectedVehicle}
-                onClick={() => submitEntry("OUT")}
-                className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold tracking-wide disabled:opacity-50"
-              >
-                {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
-                <span>Save Trip &amp; OUT Token</span>
+                {submitting || printingKey ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Printer className="h-3.5 w-3.5" />
+                )}
+                <span>PRINT</span>
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      <TokenPrintModal token={printToken} onClose={() => setPrintToken(null)} />
+      <CombinedBillPrintPortal data={printData} />
     </div>
   );
 }
