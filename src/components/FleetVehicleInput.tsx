@@ -376,7 +376,7 @@ export function FleetVehicleInput({
       {lookupEnabled && dropdownOpen && suggestions.length > 0 && (
         <div
           ref={dropdownRef}
-          className="absolute left-0 right-0 z-40 mt-1 rounded-2xl border border-[#6555D9]/45 bg-white dark:bg-[#131C31] shadow-2xl overflow-hidden"
+          className="absolute left-0 right-0 z-50 mt-1 rounded-2xl border border-[#6555D9]/55 bg-[var(--bg-surface-solid)] shadow-2xl overflow-hidden"
         >
           <div className="h-1 w-full fg-prism-bar" />
           <div className="px-4 py-2 bg-slate-100/90 dark:bg-[#1B2640] border-b border-slate-200 dark:border-[#24324D] flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
