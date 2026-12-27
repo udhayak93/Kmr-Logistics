@@ -182,7 +182,7 @@ export async function POST(req: NextRequest) {
       issueToken:
         body.issueToken === "LOAD" || body.issueToken === "OUT" ? body.issueToken : "NONE",
       idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
-      userId: session.user.id,
+      userId: access.session.user.id,
     });
 
     return NextResponse.json(result, { status: result.deduplicated ? 200 : 201 });
