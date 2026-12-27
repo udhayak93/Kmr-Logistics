@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
-import { requireApiSession } from "@/lib/session";
+import { requireApiSession, requireOperatorApiSession } from "@/lib/session";
 import { createTripTransaction } from "@/lib/queries/trip-service";
 import { getISTDayBounds } from "@/lib/ist";
 
@@ -158,9 +158,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const access = await requireOperatorApiSession();
+  if (!access.session) {
+    return NextResponse.json(
+      { error: access.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: access.status }
+    );
   }
 
   try {
