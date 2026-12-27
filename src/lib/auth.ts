@@ -11,6 +11,27 @@ const resolvedBaseUrl =
       ? `https://${process.env.VERCEL_URL}`
       : "http://localhost:3000");
 
+const trustedOrigins = new Set<string>();
+
+function addTrustedOrigin(value?: string) {
+  if (!value) return;
+  try {
+    const candidate = value.includes("://") ? value : `https://${value}`;
+    trustedOrigins.add(new URL(candidate).origin);
+  } catch {
+    // Ignore malformed optional deployment URLs; Better Auth still trusts baseURL.
+  }
+}
+
+addTrustedOrigin(process.env.BETTER_AUTH_URL);
+addTrustedOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+addTrustedOrigin(process.env.VERCEL_URL);
+
+if (process.env.NODE_ENV !== "production") {
+  addTrustedOrigin("http://localhost:3000");
+  addTrustedOrigin("http://127.0.0.1:3000");
+}
+
 export const auth = betterAuth({
   database: drizzleAdapter(getDb(), {
     provider: "pg",
@@ -18,14 +39,10 @@ export const auth = betterAuth({
   }),
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: resolvedBaseUrl,
-  trustedOrigins: [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://*.vercel.app",
-  ],
+  trustedOrigins: [...trustedOrigins],
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
+    minPasswordLength: 12,
   },
   user: {
     additionalFields: {
