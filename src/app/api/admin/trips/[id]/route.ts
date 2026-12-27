@@ -44,6 +44,24 @@ export async function PATCH(
       body.amount !== undefined
         ? Math.max(0, Number(body.amount))
         : Number(existing.amount);
+    const tripDate =
+      body.tripDate && /^\d{4}-\d{2}-\d{2}$/.test(String(body.tripDate))
+        ? String(body.tripDate)
+        : existing.tripDate;
+    const startingLocation =
+      body.startingLocation !== undefined
+        ? String(body.startingLocation || "").trim() || null
+        : existing.startingLocation;
+    const destination =
+      body.destination !== undefined
+        ? String(body.destination || "").trim() || null
+        : existing.destination;
+    const cargoDetails =
+      body.cargoDetails !== undefined
+        ? String(body.cargoDetails || "").trim() || null
+        : existing.cargoDetails;
+    const remarks =
+      body.remarks !== undefined ? String(body.remarks || "").trim() || null : existing.remarks;
 
     if (!driverName || !contactDetails || !belongsTo) {
       return NextResponse.json(
@@ -85,6 +103,11 @@ export async function PATCH(
           contactDetails,
           belongsTo,
           customerId,
+          tripDate,
+          startingLocation,
+          destination,
+          cargoDetails,
+          remarks,
           paymentType,
           amount: nextAmount.toFixed(2),
           status,

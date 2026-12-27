@@ -3,12 +3,16 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
 import { auth } from "@/lib/auth";
-import { requireApiSession } from "@/lib/session";
+import { requireAdminApiSession } from "@/lib/session";
+import { normalizeRole } from "@/lib/roles";
 
 export async function GET() {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await requireAdminApiSession();
+  if (!guard.session) {
+    return NextResponse.json(
+      { error: guard.status === 401 ? "Unauthorized" : "Forbidden: Admin access required" },
+      { status: guard.status }
+    );
   }
 
   try {
@@ -19,12 +23,18 @@ export async function GET() {
         name: user.name,
         email: user.email,
         role: user.role,
+        isActive: user.isActive,
         createdAt: user.createdAt,
       })
       .from(user)
       .orderBy(desc(user.createdAt));
 
-    return NextResponse.json({ users });
+    return NextResponse.json({
+      users: users.map((u) => ({
+        ...u,
+        role: normalizeRole(u.role),
+      })),
+    });
   } catch (error) {
     console.error("Users GET error:", error);
     return NextResponse.json({ error: "Failed to load staff accounts" }, { status: 500 });
@@ -32,15 +42,11 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if ((session.user as { role?: string }).role !== "admin") {
+  const guard = await requireAdminApiSession();
+  if (!guard.session) {
     return NextResponse.json(
-      { error: "Only administrators can create staff accounts." },
-      { status: 403 }
+      { error: guard.status === 401 ? "Unauthorized" : "Forbidden: Only administrators can create staff accounts." },
+      { status: guard.status }
     );
   }
 
@@ -49,11 +55,13 @@ export async function POST(req: NextRequest) {
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const role = body.role === "admin" ? "admin" : body.role === "viewer" ? "viewer" : "operator";
+    const rawRole = String(body.role || "staff").toLowerCase();
+    const role =
+      rawRole === "admin" ? "admin" : rawRole === "viewer" ? "viewer" : "staff";
 
-    if (!name || !email || password.length < 8) {
+    if (!name || !email || password.length < 6) {
       return NextResponse.json(
-        { error: "Name, valid email, and password (min 8 chars) are required." },
+        { error: "Name, valid email, and password (min 6 chars) are required." },
         { status: 400 }
       );
     }
@@ -79,7 +87,7 @@ export async function POST(req: NextRequest) {
 
     await db
       .update(user)
-      .set({ role, emailVerified: true })
+      .set({ role, emailVerified: true, isActive: true })
       .where(eq(user.id, signUpRes.user.id));
 
     return NextResponse.json(
@@ -89,6 +97,7 @@ export async function POST(req: NextRequest) {
           name,
           email,
           role,
+          isActive: true,
         },
       },
       { status: 201 }

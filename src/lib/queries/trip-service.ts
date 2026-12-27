@@ -1,20 +1,30 @@
 import { eq, sql, and } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
-import { customers, vehicles, trips, tokens, payments } from "@/db/schema";
-import { buildVehicleParts, normalizeName, validateVehicleParts } from "@/lib/vehicle";
+import { customers, drivers, vehicles, trips, tokens, payments } from "@/db/schema";
+import { buildVehicleParts, getISTDateStringSafe } from "@/lib/trip-helpers";
+
+export class VehicleNotRegisteredError extends Error {
+  constructor(message = "Vehicle not registered. Please register this vehicle first.") {
+    super(message);
+    this.name = "VehicleNotRegisteredError";
+  }
+}
 
 export interface CreateTripInput {
-  stateCode: string;
-  rtoCode: string;
+  vehicleId?: string;
+  stateCode?: string;
+  rtoCode?: string;
   seriesCode?: string;
-  lastFour: string;
-  driverName: string;
-  contactDetails: string;
-  belongsTo: string;
+  lastFour?: string;
+  driverId?: string | null;
+  tripDate?: string;
+  startingLocation?: string;
+  destination?: string;
+  cargoDetails?: string;
+  remarks?: string;
   paymentType: "CASH" | "CREDIT";
   amount?: number | string;
-  updateVehicleMaster?: boolean;
   issueToken?: "NONE" | "LOAD" | "OUT";
   idempotencyKey?: string;
   userId?: string | null;
@@ -24,27 +34,21 @@ export async function createTripTransaction(input: CreateTripInput) {
   await ensureDatabaseReady();
   const db = getDb();
 
-  const parts = buildVehicleParts({
-    stateCode: input.stateCode,
-    rtoCode: input.rtoCode,
-    seriesCode: input.seriesCode,
-    lastFour: input.lastFour,
-  });
-
-  const vehicleErr = validateVehicleParts(parts);
-  if (vehicleErr) {
-    throw new Error(vehicleErr);
-  }
-
-  const driverName = input.driverName.trim();
-  const contactDetails = input.contactDetails.trim();
-  const belongsTo = input.belongsTo.trim();
-
-  if (!driverName) throw new Error("Driver Name is required.");
-  if (!contactDetails) throw new Error("Contact Details are required.");
-  if (!belongsTo) throw new Error("Belongs To (Company / Owner Name) is required.");
   if (input.paymentType !== "CASH" && input.paymentType !== "CREDIT") {
     throw new Error("Payment Type must be CASH or CREDIT.");
+  }
+
+  const tripDate = getISTDateStringSafe(input.tripDate);
+  const startingLocation = (input.startingLocation || "").trim();
+  const destination = (input.destination || "").trim();
+  const cargoDetails = (input.cargoDetails || "").trim() || null;
+  const remarks = (input.remarks || "").trim() || null;
+
+  if (!startingLocation) {
+    throw new Error("Starting Location is required.");
+  }
+  if (!destination) {
+    throw new Error("Destination is required.");
   }
 
   const numericAmount = Math.max(0, Number(input.amount || 0));
@@ -52,7 +56,7 @@ export async function createTripTransaction(input: CreateTripInput) {
   const now = new Date();
 
   return db.transaction(async (tx) => {
-    // 1. Idempotency check to prevent duplicate submissions
+    // 1. Idempotency check to prevent accidental duplicate form submissions
     if (input.idempotencyKey) {
       const existingByKey = await tx
         .select()
@@ -74,95 +78,130 @@ export async function createTripTransaction(input: CreateTripInput) {
       }
     }
 
-    // 2. Find or create Customer Master
-    const normalizedCustomer = normalizeName(belongsTo);
-    let customerId: string;
-    const existingCustomers = await tx
-      .select()
-      .from(customers)
-      .where(eq(customers.normalizedName, normalizedCustomer))
-      .limit(1);
+    // 2. Locate registered Vehicle strictly (never auto-create Vehicle or Owner)
+    let vehicleRow: typeof vehicles.$inferSelect | undefined;
 
-    if (existingCustomers.length > 0) {
-      customerId = existingCustomers[0].id;
-      if (!existingCustomers[0].contactPhone && contactDetails) {
-        await tx
-          .update(customers)
-          .set({ contactPhone: contactDetails, updatedAt: now })
-          .where(eq(customers.id, customerId));
+    if (input.vehicleId) {
+      const res = await tx.execute(
+        sql`SELECT * FROM vehicles WHERE id = ${input.vehicleId} FOR UPDATE`
+      );
+      if (res.rows.length > 0) {
+        const r = res.rows[0];
+        vehicleRow = {
+          id: String(r.id),
+          stateCode: String(r.state_code),
+          rtoCode: String(r.rto_code),
+          seriesCode: String(r.series_code || ""),
+          lastFour: String(r.last_four),
+          vehicleNumberFormatted: String(r.vehicle_number_formatted),
+          vehicleNumberNormalized: String(r.vehicle_number_normalized),
+          vehicleType: String(r.vehicle_type || "Lorry"),
+          capacityTons: r.capacity_tons ? String(r.capacity_tons) : null,
+          notes: r.notes ? String(r.notes) : null,
+          currentDriverId: r.current_driver_id ? String(r.current_driver_id) : null,
+          driverName: String(r.driver_name),
+          contactDetails: String(r.contact_details),
+          belongsTo: String(r.belongs_to),
+          customerId: r.customer_id ? String(r.customer_id) : null,
+          isActive: r.is_active !== false,
+          totalTrips: Number(r.total_trips ?? 0),
+          lastVisitAt: r.last_visit_at ? new Date(String(r.last_visit_at)) : null,
+          createdAt: new Date(String(r.created_at)),
+          updatedAt: new Date(String(r.updated_at)),
+        };
       }
-    } else {
-      const [newCustomer] = await tx
-        .insert(customers)
-        .values({
-          name: belongsTo,
-          normalizedName: normalizedCustomer,
-          contactPhone: contactDetails,
-          companyType: belongsTo.toLowerCase().includes("infra") ||
-            belongsTo.toLowerCase().includes("const") ||
-            belongsTo.toLowerCase().includes("logistics") ||
-            belongsTo.toLowerCase().includes("traders") ||
-            belongsTo.toLowerCase().includes("pvt") ||
-            belongsTo.toLowerCase().includes("ltd")
-            ? "COMPANY"
-            : "OWNER",
-        })
-        .returning();
-      customerId = newCustomer.id;
+    } else if (input.stateCode && input.rtoCode && input.lastFour) {
+      const parts = buildVehicleParts({
+        stateCode: input.stateCode,
+        rtoCode: input.rtoCode,
+        seriesCode: input.seriesCode,
+        lastFour: input.lastFour,
+      });
+      const res = await tx.execute(
+        sql`SELECT * FROM vehicles WHERE vehicle_number_normalized = ${parts.normalized} FOR UPDATE`
+      );
+      if (res.rows.length > 0) {
+        const r = res.rows[0];
+        vehicleRow = {
+          id: String(r.id),
+          stateCode: String(r.state_code),
+          rtoCode: String(r.rto_code),
+          seriesCode: String(r.series_code || ""),
+          lastFour: String(r.last_four),
+          vehicleNumberFormatted: String(r.vehicle_number_formatted),
+          vehicleNumberNormalized: String(r.vehicle_number_normalized),
+          vehicleType: String(r.vehicle_type || "Lorry"),
+          capacityTons: r.capacity_tons ? String(r.capacity_tons) : null,
+          notes: r.notes ? String(r.notes) : null,
+          currentDriverId: r.current_driver_id ? String(r.current_driver_id) : null,
+          driverName: String(r.driver_name),
+          contactDetails: String(r.contact_details),
+          belongsTo: String(r.belongs_to),
+          customerId: r.customer_id ? String(r.customer_id) : null,
+          isActive: r.is_active !== false,
+          totalTrips: Number(r.total_trips ?? 0),
+          lastVisitAt: r.last_visit_at ? new Date(String(r.last_visit_at)) : null,
+          createdAt: new Date(String(r.created_at)),
+          updatedAt: new Date(String(r.updated_at)),
+        };
+      }
     }
 
-    // 3. Find or create Vehicle Master (with row lock when existing to serialize trip numbering)
-    let vehicleId: string;
-    const existingVehicleRes = await tx.execute(
-      sql`SELECT id FROM vehicles WHERE vehicle_number_normalized = ${parts.normalized} FOR UPDATE`
-    );
-
-    if (existingVehicleRes.rows.length > 0) {
-      vehicleId = String(existingVehicleRes.rows[0].id);
-      if (input.updateVehicleMaster !== false) {
-        await tx
-          .update(vehicles)
-          .set({
-            stateCode: parts.stateCode,
-            rtoCode: parts.rtoCode,
-            seriesCode: parts.seriesCode,
-            lastFour: parts.lastFour,
-            vehicleNumberFormatted: parts.formatted,
-            driverName,
-            contactDetails,
-            belongsTo,
-            customerId,
-            updatedAt: now,
-          })
-          .where(eq(vehicles.id, vehicleId));
-      }
-    } else {
-      const [createdVehicle] = await tx
-        .insert(vehicles)
-        .values({
-          stateCode: parts.stateCode,
-          rtoCode: parts.rtoCode,
-          seriesCode: parts.seriesCode,
-          lastFour: parts.lastFour,
-          vehicleNumberFormatted: parts.formatted,
-          vehicleNumberNormalized: parts.normalized,
-          driverName,
-          contactDetails,
-          belongsTo,
-          customerId,
-          totalTrips: 0,
-        })
-        .returning();
-      vehicleId = createdVehicle.id;
+    if (!vehicleRow) {
+      throw new VehicleNotRegisteredError(
+        "Vehicle not registered. Please register this vehicle first."
+      );
     }
 
-    // 4. Compute accurate sequential Trip Count for this vehicle
+    if (!vehicleRow.isActive) {
+      throw new Error(`Vehicle ${vehicleRow.vehicleNumberFormatted} is currently inactive.`);
+    }
+
+    // 3. Fetch linked Owner Master snapshot from DB
+    let ownerRow: typeof customers.$inferSelect | null = null;
+    if (vehicleRow.customerId) {
+      const foundOwner = await tx
+        .select()
+        .from(customers)
+        .where(eq(customers.id, vehicleRow.customerId))
+        .limit(1);
+      ownerRow = foundOwner[0] || null;
+    }
+
+    const ownerCompanyName = ownerRow?.name || vehicleRow.belongsTo;
+    const ownerName = ownerRow?.ownerName || ownerRow?.name || vehicleRow.belongsTo;
+    const ownerMobile = ownerRow?.contactPhone || null;
+    const ownerCodeSnapshot = ownerRow?.ownerCode || null;
+
+    // 4. Fetch assigned Driver (or selected driverId) snapshot from DB — preserves historical records
+    const resolvedDriverId = input.driverId || vehicleRow.currentDriverId;
+    let driverRow: typeof drivers.$inferSelect | null = null;
+    if (resolvedDriverId) {
+      const foundDriver = await tx
+        .select()
+        .from(drivers)
+        .where(eq(drivers.id, resolvedDriverId))
+        .limit(1);
+      driverRow = foundDriver[0] || null;
+    }
+
+    const driverNameSnapshot = driverRow?.name || vehicleRow.driverName;
+    const driverMobileSnapshot = driverRow?.mobile || vehicleRow.contactDetails;
+    const driverCodeSnapshot = driverRow?.driverCode || null;
+
+    if (!driverNameSnapshot || driverNameSnapshot === "Unassigned") {
+      throw new Error(
+        `No driver is assigned to ${vehicleRow.vehicleNumberFormatted}. Please assign a driver first.`
+      );
+    }
+
+    // 5. Compute accurate sequential Trip Count for this vehicle
     const maxTripRes = await tx.execute(
-      sql`SELECT COALESCE(MAX(trip_number), 0)::int AS max_trip FROM trips WHERE vehicle_id = ${vehicleId}`
+      sql`SELECT COALESCE(MAX(trip_number), 0)::int AS max_trip FROM trips WHERE vehicle_id = ${vehicleRow.id}`
     );
     const nextTripNumber = Number(maxTripRes.rows[0]?.max_trip ?? 0) + 1;
 
-    // 5. Monotonic Entry Serial Number (never reused even if deleted)
+    // 6. Monotonic Entry Serial Number (never reused even if deleted)
     const seqRes = await tx.execute(sql`SELECT nextval('trip_serial_seq')::int AS seq`);
     const serialNumber = Number(seqRes.rows[0].seq);
     const serialDisplay = String(serialNumber).padStart(4, "0");
@@ -174,52 +213,70 @@ export async function createTripTransaction(input: CreateTripInput) {
           ? "EXITED"
           : "ENTERED";
 
+    // Entry timestamp respects selected tripDate (using current IST time of day if today, or noon IST for backdated entries)
+    const todayIST = getISTDateStringSafe();
+    const entryAt =
+      tripDate === todayIST
+        ? now
+        : new Date(`${tripDate}T12:00:00.000+05:30`);
+
     const [createdTrip] = await tx
       .insert(trips)
       .values({
         serialNumber,
         serialDisplay,
-        vehicleId,
-        customerId,
+        vehicleId: vehicleRow.id,
+        customerId: vehicleRow.customerId,
+        driverId: driverRow?.id || vehicleRow.currentDriverId || null,
         tripNumber: nextTripNumber,
-        vehicleNumberFormatted: parts.formatted,
-        driverName,
-        contactDetails,
-        belongsTo,
+        tripDate,
+        vehicleNumberFormatted: vehicleRow.vehicleNumberFormatted,
+        vehicleType: vehicleRow.vehicleType,
+        driverCodeSnapshot,
+        driverName: driverNameSnapshot,
+        contactDetails: driverMobileSnapshot,
+        ownerCodeSnapshot,
+        belongsTo: ownerCompanyName,
+        ownerName,
+        ownerMobile,
+        startingLocation,
+        destination,
+        cargoDetails,
+        remarks,
         paymentType: input.paymentType,
         amount: amountStr,
         status: initialStatus,
         idempotencyKey: input.idempotencyKey || null,
         createdByUserId: input.userId || null,
-        entryAt: now,
+        entryAt,
       })
       .returning();
 
-    // Update Vehicle Master summary
+    // Update Vehicle Master summary counters (never overwriting owner/driver master unnecessarily)
     await tx
       .update(vehicles)
       .set({
         totalTrips: nextTripNumber,
-        lastVisitAt: now,
+        lastVisitAt: entryAt,
         updatedAt: now,
       })
-      .where(eq(vehicles.id, vehicleId));
+      .where(eq(vehicles.id, vehicleRow.id));
 
-    // 6. Create exactly one Payment record per Trip
+    // 7. Create exactly one Payment record per Trip
     const isCash = input.paymentType === "CASH";
     await tx.insert(payments).values({
       tripId: createdTrip.id,
-      vehicleId,
-      customerId,
+      vehicleId: vehicleRow.id,
+      customerId: vehicleRow.customerId,
       paymentType: input.paymentType,
       amount: amountStr,
       paidAmount: isCash ? amountStr : "0.00",
       status: isCash ? "PAID" : "PENDING",
-      paidAt: isCash ? now : null,
+      paidAt: isCash ? entryAt : null,
       recordedByUserId: input.userId || null,
     });
 
-    // 7. Optionally issue immediate Load or OUT Token sharing this exact Trip ID
+    // 8. Optionally issue immediate Load or OUT Token sharing this exact Trip ID
     const createdTokens = [];
     if (input.issueToken === "LOAD" || input.issueToken === "OUT") {
       const seqName =
@@ -235,11 +292,11 @@ export async function createTripTransaction(input: CreateTripInput) {
         .insert(tokens)
         .values({
           tripId: createdTrip.id,
-          vehicleId,
+          vehicleId: vehicleRow.id,
           tokenType: input.issueToken,
           serialNumber: tokenSeq,
           tokenNumber,
-          vehicleNumberFormatted: parts.formatted,
+          vehicleNumberFormatted: vehicleRow.vehicleNumberFormatted,
           paymentType: input.paymentType,
           printCount: 1,
           lastPrintedAt: now,
@@ -252,7 +309,7 @@ export async function createTripTransaction(input: CreateTripInput) {
     }
 
     return {
-      trip: createdTrip,
+      trip: { ...createdTrip, amount: Number(createdTrip.amount) },
       tokens: createdTokens,
       deduplicated: false,
     };
@@ -269,7 +326,6 @@ export async function issueTokenForTrip(params: {
   const now = new Date();
 
   return db.transaction(async (tx) => {
-    // Lock the trip row to prevent concurrent duplicate token generation
     const tripRes = await tx.execute(
       sql`SELECT id, vehicle_id, vehicle_number_formatted, payment_type, status FROM trips WHERE id = ${params.tripId} FOR UPDATE`
     );
@@ -280,7 +336,6 @@ export async function issueTokenForTrip(params: {
 
     const tripRow = tripRes.rows[0];
 
-    // Check if this token type already exists for this Trip ID
     const existing = await tx
       .select()
       .from(tokens)
@@ -320,7 +375,6 @@ export async function issueTokenForTrip(params: {
       })
       .returning();
 
-    // Update trip status (OUT supersedes LOAD, LOAD advances ENTERED)
     const nextStatus =
       params.tokenType === "OUT"
         ? "EXITED"

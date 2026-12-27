@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
-import { requireApiSession } from "@/lib/session";
-import { createTripTransaction } from "@/lib/queries/trip-service";
-import { getISTDayBounds } from "@/lib/ist";
+import { requireApiSession, requireFleetWriteApiSession } from "@/lib/session";
+import {
+  createTripTransaction,
+  VehicleNotRegisteredError,
+} from "@/lib/queries/trip-service";
+import { getISTDateString } from "@/lib/ist";
 
 export async function GET(req: NextRequest) {
   const session = await requireApiSession();
@@ -21,6 +24,10 @@ export async function GET(req: NextRequest) {
     const status = (params.get("status") || "").toUpperCase();
     const missingToken = (params.get("missingToken") || "").toUpperCase();
     const dateFilter = params.get("date") || "";
+    const monthFilter = params.get("month") || "";
+    const vehicleId = (params.get("vehicleId") || "").trim();
+    const customerId = (params.get("customerId") || "").trim();
+    const driverId = (params.get("driverId") || "").trim();
     const page = Math.max(1, parseInt(params.get("page") || "1", 10));
     const pageSize = Math.min(100, Math.max(5, parseInt(params.get("pageSize") || "20", 10)));
     const offset = (page - 1) * pageSize;
@@ -37,6 +44,9 @@ export async function GET(req: NextRequest) {
           OR REPLACE(t.vehicle_number_formatted, ' ', '') LIKE ${cleanPattern}
           OR t.driver_name ILIKE ${pattern}
           OR t.belongs_to ILIKE ${pattern}
+          OR COALESCE(t.owner_name, '') ILIKE ${pattern}
+          OR COALESCE(t.starting_location, '') ILIKE ${pattern}
+          OR COALESCE(t.destination, '') ILIKE ${pattern}
           OR t.contact_details ILIKE ${pattern}
         )`
       );
@@ -50,12 +60,29 @@ export async function GET(req: NextRequest) {
       conditions.push(sql`t.status = ${status}`);
     }
 
+    if (vehicleId) {
+      conditions.push(sql`t.vehicle_id = ${vehicleId}`);
+    }
+    if (customerId) {
+      conditions.push(sql`t.customer_id = ${customerId}`);
+    }
+    if (driverId) {
+      conditions.push(sql`t.driver_id = ${driverId}`);
+    }
+
     if (dateFilter === "today") {
-      const { start, end } = getISTDayBounds();
-      conditions.push(sql`t.entry_at >= ${start} AND t.entry_at < ${end}`);
+      const todayIST = getISTDateString();
+      conditions.push(
+        sql`COALESCE(t.trip_date, TO_CHAR(t.entry_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) = ${todayIST}`
+      );
     } else if (/^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
-      const { start, end } = getISTDayBounds(dateFilter);
-      conditions.push(sql`t.entry_at >= ${start} AND t.entry_at < ${end}`);
+      conditions.push(
+        sql`COALESCE(t.trip_date, TO_CHAR(t.entry_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) = ${dateFilter}`
+      );
+    } else if (/^\d{4}-\d{2}$/.test(monthFilter)) {
+      conditions.push(
+        sql`COALESCE(t.trip_date, TO_CHAR(t.entry_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) LIKE ${`${monthFilter}-%`}`
+      );
     }
 
     if (missingToken === "LOAD") {
@@ -79,11 +106,22 @@ export async function GET(req: NextRequest) {
           t.serial_display,
           t.vehicle_id,
           t.customer_id,
+          t.driver_id,
           t.trip_number,
+          COALESCE(t.trip_date, TO_CHAR(t.entry_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) AS trip_date,
           t.vehicle_number_formatted,
+          t.vehicle_type,
+          t.driver_code_snapshot,
           t.driver_name,
           t.contact_details,
+          t.owner_code_snapshot,
           t.belongs_to,
+          t.owner_name,
+          t.owner_mobile,
+          t.starting_location,
+          t.destination,
+          t.cargo_details,
+          t.remarks,
           t.payment_type,
           t.amount::float8 AS amount,
           t.status,
@@ -98,7 +136,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN tokens lt ON lt.trip_id = t.id AND lt.token_type = 'LOAD'
         LEFT JOIN tokens ot ON ot.trip_id = t.id AND ot.token_type = 'OUT'
         WHERE ${whereSql}
-        ORDER BY t.entry_at DESC, t.serial_number DESC
+        ORDER BY COALESCE(t.trip_date, TO_CHAR(t.entry_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) DESC, t.entry_at DESC, t.serial_number DESC
         LIMIT ${pageSize} OFFSET ${offset}
       `),
     ]);
@@ -111,11 +149,22 @@ export async function GET(req: NextRequest) {
       serialDisplay: String(r.serial_display),
       vehicleId: String(r.vehicle_id),
       customerId: r.customer_id ? String(r.customer_id) : null,
+      driverId: r.driver_id ? String(r.driver_id) : null,
       tripNumber: Number(r.trip_number),
+      tripDate: String(r.trip_date),
       vehicleNumberFormatted: String(r.vehicle_number_formatted),
+      vehicleType: r.vehicle_type ? String(r.vehicle_type) : "Lorry",
+      driverCodeSnapshot: r.driver_code_snapshot ? String(r.driver_code_snapshot) : "",
       driverName: String(r.driver_name),
       contactDetails: String(r.contact_details),
+      ownerCodeSnapshot: r.owner_code_snapshot ? String(r.owner_code_snapshot) : "",
       belongsTo: String(r.belongs_to),
+      ownerName: r.owner_name ? String(r.owner_name) : String(r.belongs_to),
+      ownerMobile: r.owner_mobile ? String(r.owner_mobile) : "",
+      startingLocation: r.starting_location ? String(r.starting_location) : "",
+      destination: r.destination ? String(r.destination) : "",
+      cargoDetails: r.cargo_details ? String(r.cargo_details) : "",
+      remarks: r.remarks ? String(r.remarks) : "",
       paymentType: String(r.payment_type),
       amount: Number(r.amount ?? 0),
       status: String(r.status),
@@ -158,34 +207,43 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await requireFleetWriteApiSession();
+  if (!guard.session) {
+    return NextResponse.json(
+      { error: guard.status === 401 ? "Unauthorized" : "Forbidden: Write permission required" },
+      { status: guard.status }
+    );
   }
 
   try {
     const body = await req.json();
     const result = await createTripTransaction({
-      stateCode: String(body.stateCode || "TN"),
-      rtoCode: String(body.rtoCode || ""),
-      seriesCode: String(body.seriesCode || ""),
-      lastFour: String(body.lastFour || ""),
-      driverName: String(body.driverName || ""),
-      contactDetails: String(body.contactDetails || ""),
-      belongsTo: String(body.belongsTo || ""),
+      vehicleId: body.vehicleId ? String(body.vehicleId) : undefined,
+      stateCode: body.stateCode ? String(body.stateCode) : undefined,
+      rtoCode: body.rtoCode ? String(body.rtoCode) : undefined,
+      seriesCode: body.seriesCode ? String(body.seriesCode) : undefined,
+      lastFour: body.lastFour ? String(body.lastFour) : undefined,
+      driverId: body.driverId ? String(body.driverId) : null,
+      tripDate: body.tripDate ? String(body.tripDate) : undefined,
+      startingLocation: body.startingLocation ? String(body.startingLocation) : "",
+      destination: body.destination ? String(body.destination) : "",
+      cargoDetails: body.cargoDetails ? String(body.cargoDetails) : undefined,
+      remarks: body.remarks ? String(body.remarks) : undefined,
       paymentType: body.paymentType === "CREDIT" ? "CREDIT" : "CASH",
       amount: body.amount ?? 0,
-      updateVehicleMaster: body.updateVehicleMaster !== false,
       issueToken:
         body.issueToken === "LOAD" || body.issueToken === "OUT" ? body.issueToken : "NONE",
       idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
-      userId: session.user.id,
+      userId: guard.session.user.id,
     });
 
     return NextResponse.json(result, { status: result.deduplicated ? 200 : 201 });
   } catch (error) {
     console.error("Trips POST error:", error);
-    const message = error instanceof Error ? error.message : "Failed to save vehicle entry";
+    if (error instanceof VehicleNotRegisteredError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    const message = error instanceof Error ? error.message : "Failed to save trip entry";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

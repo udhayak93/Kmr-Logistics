@@ -22,6 +22,7 @@ export async function GET() {
         (SELECT COUNT(*)::int FROM tokens) AS tokens,
         (SELECT COUNT(*)::int FROM vehicles) AS vehicles,
         (SELECT COUNT(*)::int FROM customers) AS customers,
+        (SELECT COUNT(*)::int FROM drivers) AS drivers,
         (SELECT COUNT(*)::int FROM payments) AS payments,
         (SELECT COUNT(*)::int FROM "user") AS users
     `);
@@ -33,6 +34,7 @@ export async function GET() {
         tokens: Number(r.tokens ?? 0),
         vehicles: Number(r.vehicles ?? 0),
         customers: Number(r.customers ?? 0),
+        drivers: Number(r.drivers ?? 0),
         payments: Number(r.payments ?? 0),
         users: Number(r.users ?? 0),
       },

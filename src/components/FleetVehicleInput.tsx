@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { QrCode, ChevronDown, CheckCircle2, Sparkles, History, Loader2 } from "lucide-react";
+import Link from "next/link";
+import {
+  QrCode,
+  ChevronDown,
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+  History,
+  Loader2,
+  PlusCircle,
+} from "lucide-react";
 import {
   parsePartialVehicleInput,
   parseVehicleNumber,
@@ -19,10 +29,21 @@ export interface VehicleSuggestion {
   lastFour: string;
   vehicleNumberFormatted: string;
   vehicleNumberNormalized: string;
-  driverName: string;
-  contactDetails: string;
-  belongsTo: string;
+  vehicleType: string;
+  isActive: boolean;
   customerId: string | null;
+  ownerCode: string;
+  ownerCompanyName: string;
+  ownerName: string;
+  ownerMobile: string;
+  ownerIsActive: boolean;
+  belongsTo: string;
+  driverId: string | null;
+  driverCode: string;
+  driverName: string;
+  driverMobile: string;
+  driverLicenseNumber: string;
+  contactDetails: string;
   totalTrips: number;
   lastVisitAt: string | null;
 }
@@ -41,7 +62,7 @@ interface FleetVehicleInputProps {
   onSelectSuggestion?: (vehicle: VehicleSuggestion) => void;
   selectedVehicle?: VehicleSuggestion | null;
   lookupEnabled?: boolean;
-  compact?: boolean;
+  strictRegisteredMode?: boolean;
 }
 
 function buildTextFromProps(
@@ -63,13 +84,13 @@ export function FleetVehicleInput({
   onSelectSuggestion,
   selectedVehicle = null,
   lookupEnabled = true,
+  strictRegisteredMode = false,
 }: FleetVehicleInputProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { states: activeStates } = useRegistrationStates(false);
 
-  // Preserve current stateCode in dropdown if editing an older record whose state was later deactivated
   const stateOptions = React.useMemo(() => {
     if (activeStates.length === 0) {
       return stateCode ? [{ code: stateCode, name: stateCode }] : [];
@@ -86,10 +107,10 @@ export function FleetVehicleInput({
   );
   const [suggestions, setSuggestions] = useState<VehicleSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Sync display text only when parent selects a vehicle, opens an existing record, or resets the form
   const propFormatted = buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour);
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(selectedVehicle?.id ?? null);
   const [hadParts, setHadParts] = useState(Boolean(rtoCode || seriesCode || lastFour));
@@ -105,6 +126,7 @@ export function FleetVehicleInput({
   if (hadParts && !hasPartsNow) {
     setHadParts(false);
     setRawText(stateCode);
+    setHasSearched(false);
   } else if (!hadParts && hasPartsNow) {
     setHadParts(true);
     if (rtoCode && lastFour.length === 4) {
@@ -112,7 +134,6 @@ export function FleetVehicleInput({
     }
   }
 
-  // Trigger instant FleetGate lookup when user types digits or partial plate beyond bare state code
   useEffect(() => {
     if (!lookupEnabled) return;
     const clean = rawText.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -122,6 +143,7 @@ export function FleetVehicleInput({
       const t = setTimeout(() => {
         setSuggestions([]);
         setDropdownOpen(false);
+        setHasSearched(false);
       }, 0);
       return () => clearTimeout(t);
     }
@@ -143,6 +165,7 @@ export function FleetVehicleInput({
           const list: VehicleSuggestion[] = data.suggestions || [];
           setSuggestions(list);
           setActiveIndex(0);
+          setHasSearched(true);
           setDropdownOpen(list.length > 0);
         }
       } finally {
@@ -171,9 +194,7 @@ export function FleetVehicleInput({
 
   const handleStateChange = (nextState: string) => {
     const cleaned = rawText.toUpperCase().trimStart();
-    const matchedPrefix = stateOptions.find((s) =>
-      cleaned.startsWith(s.code)
-    )?.code;
+    const matchedPrefix = stateOptions.find((s) => cleaned.startsWith(s.code))?.code;
     const rest = matchedPrefix ? cleaned.slice(matchedPrefix.length).trimStart() : cleaned;
     const nextText = rest ? `${nextState} ${rest}` : nextState;
     setRawText(nextText);
@@ -237,8 +258,19 @@ export function FleetVehicleInput({
     }
   };
 
+  const cleanInput = rawText.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const isBareState = stateOptions.some((s) => s.code === cleanInput);
   const isCompletePlate = rtoCode.length >= 1 && lastFour.length === 4;
   const fullFormatted = buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour);
+  const showUnregisteredWarning =
+    strictRegisteredMode &&
+    lookupEnabled &&
+    !selectedVehicle &&
+    !searching &&
+    hasSearched &&
+    !isBareState &&
+    cleanInput.length >= 4 &&
+    suggestions.length === 0;
 
   return (
     <div ref={containerRef} className="space-y-2.5 relative">
@@ -248,14 +280,13 @@ export function FleetVehicleInput({
         </label>
         {lookupEnabled && (
           <span className="text-[11px] font-medium text-[var(--text-muted)]">
-            Type full plate or last 4 digits (e.g. <span className="font-mono">4567</span>)
+            Search full plate or last 4 digits (e.g. <span className="font-mono">4567</span>)
           </span>
         )}
       </div>
 
-      {/* Single FleetGate Pill Input Box matching reference */}
+      {/* Single FleetGate Pill Input Box */}
       <div className="flex items-stretch rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0D1322] overflow-hidden transition-all focus-within:border-[#6555D9] focus-within:ring-2 focus-within:ring-[#6555D9]/30 shadow-xs">
-        {/* Left State Selector */}
         <div className="relative flex items-center gap-1.5 pl-3.5 pr-2.5 py-2.5 bg-slate-100/90 dark:bg-[#162038] border-r border-slate-200 dark:border-[#24324D] shrink-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none">
             STATE
@@ -284,7 +315,6 @@ export function FleetVehicleInput({
           </div>
         </div>
 
-        {/* Right Lorry Number Input + QR Icon */}
         <div className="relative flex-1 flex items-center">
           <input
             ref={inputRef}
@@ -316,31 +346,43 @@ export function FleetVehicleInput({
         </div>
       </div>
 
-      {/* Match / New Vehicle Status Banner */}
+      {/* Match / Unregistered / New Vehicle Banner */}
       {lookupEnabled && selectedVehicle ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs">
           <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-medium">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>
               Matched <strong className="font-mono">{selectedVehicle.vehicleNumberFormatted}</strong>{" "}
-              • Saved Driver &amp; Owner populated
+              ({selectedVehicle.vehicleType}) • Owner &amp; Driver details auto-fetched from database
             </span>
           </div>
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2.5 py-0.5 text-[11px] font-bold">
             <History className="h-3 w-3" />
-            Next Visit: Trip #{selectedVehicle.totalTrips + 1}
+            Next Trip: #{selectedVehicle.totalTrips + 1}
           </span>
         </div>
-      ) : lookupEnabled && isCompletePlate && !searching ? (
+      ) : showUnregisteredWarning ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span>Vehicle not registered. Please register this vehicle first.</span>
+          </div>
+          <Link
+            href="/vehicles"
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-500 transition-colors"
+          >
+            <PlusCircle className="h-3 w-3" />
+            <span>Register Vehicle</span>
+          </Link>
+        </div>
+      ) : !strictRegisteredMode && lookupEnabled && isCompletePlate && !searching ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[#6555D9]/35 bg-[#6555D9]/10 px-3.5 py-2 text-xs text-[#6555D9] dark:text-[#A599FF]">
           <span className="flex items-center gap-2 font-medium">
             <Sparkles className="h-4 w-4 shrink-0" />
             <span>
-              New vehicle <strong className="font-mono">{fullFormatted}</strong> will be registered
-              automatically.
+              Ready to register <strong className="font-mono">{fullFormatted}</strong>
             </span>
           </span>
-          <span className="font-black">Trip #1</span>
         </div>
       ) : null}
 
@@ -357,7 +399,7 @@ export function FleetVehicleInput({
             className="px-4 py-2 border-b border-slate-200 dark:border-[#24324D] flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
           >
             <span>
-              {suggestions.length} matching vehicle{suggestions.length > 1 ? "s" : ""} found
+              {suggestions.length} registered vehicle{suggestions.length > 1 ? "s" : ""} found
             </span>
             <div className="flex items-center gap-3">
               <span className="hidden sm:inline font-normal normal-case">
@@ -389,20 +431,28 @@ export function FleetVehicleInput({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <VehiclePlateBadge number={v.vehicleNumberFormatted} size="md" />
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-muted)] text-[10px] font-semibold text-[var(--text-secondary)]">
+                        {v.vehicleType}
+                      </span>
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30">
                         {v.totalTrips} {v.totalTrips === 1 ? "Trip" : "Trips"}
                       </span>
                     </div>
                     <div className="mt-1.5 text-xs text-[var(--text-secondary)] truncate">
                       <span className="font-semibold text-[var(--text-primary)]">
-                        {v.belongsTo}
+                        {v.ownerCompanyName}
                       </span>
+                      {v.ownerCode && (
+                        <span className="ml-1 text-[10px] font-mono text-[var(--text-muted)]">
+                          ({v.ownerCode})
+                        </span>
+                      )}
                       <span className="mx-1.5 text-[var(--text-muted)]">•</span>
                       <span>Driver: {v.driverName}</span>
                       <span className="mx-1.5 text-[var(--text-muted)]">•</span>
-                      <span className="font-mono">{v.contactDetails}</span>
+                      <span className="font-mono">{v.driverMobile}</span>
                     </div>
                   </div>
                   <div className="text-right shrink-0">

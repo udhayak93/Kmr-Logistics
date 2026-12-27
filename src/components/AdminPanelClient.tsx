@@ -255,10 +255,13 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
     setModalError(null);
     if (tab === "trips") {
       setForm({
+        vehicleId: "",
         stateCode: "TN",
         rtoCode: "",
         seriesCode: "",
         lastFour: "",
+        startingLocation: "KMR Hub, Uthukottai",
+        destination: "",
         driverName: "",
         contactDetails: "",
         belongsTo: "",
@@ -274,12 +277,14 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
         rtoCode: "",
         seriesCode: "",
         lastFour: "",
+        customerId: customers[0]?.id || "",
+        vehicleType: "Lorry",
         driverName: "",
         contactDetails: "",
-        belongsTo: "",
+        belongsTo: customers[0]?.name || "",
       });
     } else if (tab === "customers") {
-      setForm({ name: "", companyType: "COMPANY", contactPhone: "", address: "", notes: "" });
+      setForm({ name: "", ownerName: "", companyType: "COMPANY", contactPhone: "", address: "", notes: "" });
     } else if (tab === "payments") {
       setForm({
         tripId: "",
@@ -290,7 +295,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
         notes: "",
       });
     } else if (tab === "users") {
-      setForm({ name: "", email: "", password: "", role: "operator" });
+      setForm({ name: "", email: "", password: "", role: "staff" });
     }
     setModalMode({ tab, action: "create" });
   };
@@ -1082,7 +1087,10 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
       {/* Create / Edit Modal */}
       {modalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xl corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
+          <div
+            style={{ backgroundColor: "var(--bg-surface-solid)" }}
+            className="w-full max-w-xl corporate-card overflow-hidden"
+          >
             <div className="h-1 w-full fg-prism-bar" />
             <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
               <h3 className="text-sm font-bold">
@@ -1109,7 +1117,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                 (modalMode.tab === "trips" && modalMode.action === "create")) && (
                 <FleetVehicleInput
                   lookupEnabled={modalMode.tab === "trips" && modalMode.action === "create"}
-                  compact
+                  strictRegisteredMode={modalMode.tab === "trips" && modalMode.action === "create"}
                   stateCode={form.stateCode || "TN"}
                   rtoCode={form.rtoCode || ""}
                   seriesCode={form.seriesCode || ""}
@@ -1118,16 +1126,80 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                   onSelectSuggestion={(v) =>
                     setForm({
                       ...form,
+                      vehicleId: v.id,
                       stateCode: v.stateCode,
                       rtoCode: v.rtoCode,
                       seriesCode: v.seriesCode,
                       lastFour: v.lastFour,
                       driverName: v.driverName,
                       contactDetails: v.contactDetails,
-                      belongsTo: v.belongsTo,
+                      belongsTo: v.ownerCompanyName || v.belongsTo,
                     })
                   }
                 />
+              )}
+
+              {modalMode.tab === "trips" && modalMode.action === "create" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Starting Location</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.startingLocation || ""}
+                      onChange={(e) => setForm({ ...form, startingLocation: e.target.value })}
+                      className="w-full corporate-input px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Destination</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.destination || ""}
+                      onChange={(e) => setForm({ ...form, destination: e.target.value })}
+                      className="w-full corporate-input px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {modalMode.tab === "vehicles" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Registered Owner</label>
+                    <select
+                      required
+                      value={form.customerId || ""}
+                      onChange={(e) => {
+                        const sel = customers.find((c) => c.id === e.target.value);
+                        setForm({
+                          ...form,
+                          customerId: e.target.value,
+                          belongsTo: sel?.name || form.belongsTo || "",
+                        });
+                      }}
+                      className="w-full corporate-input px-2.5 py-2"
+                    >
+                      <option value="">-- Select Owner --</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Vehicle Type</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.vehicleType || "Lorry"}
+                      onChange={(e) => setForm({ ...form, vehicleType: e.target.value })}
+                      className="w-full corporate-input px-3 py-2"
+                    />
+                  </div>
+                </div>
               )}
 
               {(modalMode.tab === "trips" || modalMode.tab === "vehicles") && (
@@ -1136,7 +1208,7 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                     <label className="block font-semibold mb-1">Driver Name</label>
                     <input
                       type="text"
-                      required
+                      required={modalMode.tab === "trips" && modalMode.action === "edit"}
                       value={form.driverName || ""}
                       onChange={(e) => setForm({ ...form, driverName: e.target.value })}
                       className="w-full corporate-input px-3 py-2 text-sm"
@@ -1146,22 +1218,24 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                     <label className="block font-semibold mb-1">Contact Details</label>
                     <input
                       type="text"
-                      required
+                      required={modalMode.tab === "trips" && modalMode.action === "edit"}
                       value={form.contactDetails || ""}
                       onChange={(e) => setForm({ ...form, contactDetails: e.target.value })}
                       className="w-full corporate-input px-3 py-2 text-sm font-mono"
                     />
                   </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Belongs To</label>
-                    <input
-                      type="text"
-                      required
-                      value={form.belongsTo || ""}
-                      onChange={(e) => setForm({ ...form, belongsTo: e.target.value })}
-                      className="w-full corporate-input px-3 py-2 text-sm"
-                    />
-                  </div>
+                  {modalMode.tab === "trips" && (
+                    <div>
+                      <label className="block font-semibold mb-1">Owner Company</label>
+                      <input
+                        type="text"
+                        required
+                        value={form.belongsTo || ""}
+                        onChange={(e) => setForm({ ...form, belongsTo: e.target.value })}
+                        className="w-full corporate-input px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
                 </>
               )}
 
@@ -1422,25 +1496,25 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
                   <div>
                     <label className="block font-semibold mb-1">Role</label>
                     <select
-                      value={form.role || "operator"}
+                      value={form.role || "staff"}
                       onChange={(e) => setForm({ ...form, role: e.target.value })}
                       className="w-full corporate-input px-3 py-2"
                     >
-                      <option value="operator">Operator</option>
-                      <option value="admin">Admin</option>
-                      <option value="viewer">Viewer</option>
+                      <option value="staff">STAFF</option>
+                      <option value="admin">ADMIN</option>
+                      <option value="viewer">VIEWER</option>
                     </select>
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">
                       {modalMode.action === "create"
-                        ? "Password (min 8 chars)"
-                        : "Reset Password (optional, min 8 chars)"}
+                        ? "Password (min 6 chars)"
+                        : "Reset Password (optional, min 6 chars)"}
                     </label>
                     <input
                       type="password"
                       required={modalMode.action === "create"}
-                      minLength={modalMode.action === "create" ? 8 : undefined}
+                      minLength={modalMode.action === "create" ? 6 : undefined}
                       value={
                         modalMode.action === "create"
                           ? form.password || ""
@@ -1484,7 +1558,10 @@ export function AdminPanelClient({ currentUserId }: { currentUserId: string }) {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
+          <div
+            style={{ backgroundColor: "var(--bg-surface-solid)" }}
+            className="w-full max-w-md corporate-card overflow-hidden"
+          >
             <div className="h-1 w-full bg-red-500" />
             <div className="p-5 space-y-4">
               <div className="flex items-start gap-3">

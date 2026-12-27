@@ -14,13 +14,34 @@ import {
   Printer,
   AlertCircle,
   Loader2,
+  CheckCircle2,
 } from "lucide-react";
 import { useRegistrationStates } from "@/lib/use-registration-states";
+import { VEHICLE_TYPES } from "@/lib/trip-helpers";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
 import { FleetVehicleInput } from "./FleetVehicleInput";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
+
+interface OwnerOption {
+  id: string;
+  ownerCode: string;
+  name: string;
+  ownerName: string;
+  contactPhone: string;
+  isActive: boolean;
+}
+
+interface DriverOption {
+  id: string;
+  driverCode: string;
+  name: string;
+  mobile: string;
+  assignedVehicleId: string | null;
+  assignedVehicleNumber: string | null;
+  isActive: boolean;
+}
 
 interface VehicleItem {
   id: string;
@@ -29,15 +50,26 @@ interface VehicleItem {
   seriesCode: string;
   lastFour: string;
   vehicleNumberFormatted: string;
+  vehicleType: string;
+  capacityTons: string;
+  notes: string;
+  isActive: boolean;
+  customerId: string | null;
+  ownerCode: string;
+  ownerCompanyName: string;
+  ownerName: string;
+  ownerMobile: string;
+  belongsTo: string;
+  currentDriverId: string | null;
+  driverCode: string;
   driverName: string;
   contactDetails: string;
-  belongsTo: string;
   totalTrips: number;
   lastVisitAt: string | null;
 }
 
 interface VehicleDetailData {
-  vehicle: VehicleItem;
+  vehicle: VehicleItem & { driverMobile?: string; driverLicenseNumber?: string };
   summary: {
     totalTrips: number;
     totalCashPaid: number;
@@ -47,10 +79,14 @@ interface VehicleDetailData {
   history: Array<{
     id: string;
     serialDisplay: string;
+    tripDate: string;
     tripNumber: number;
     driverName: string;
     contactDetails: string;
     belongsTo: string;
+    ownerName: string | null;
+    startingLocation: string | null;
+    destination: string | null;
     paymentType: "CASH" | "CREDIT";
     amount: number;
     status: string;
@@ -66,8 +102,12 @@ function VehiclesInner() {
   const revealRef = usePageReveal([]);
   const { states: activeStates } = useRegistrationStates(false);
 
+  const [owners, setOwners] = useState<OwnerOption[]>([]);
+  const [drivers, setDrivers] = useState<DriverOption[]>([]);
+
   const [q, setQ] = useState("");
   const [stateFilter, setStateFilter] = useState("ALL");
+  const [ownerFilter, setOwnerFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState<"lastVisitAt" | "totalTrips" | "vehicleNumberFormatted">(
     "lastVisitAt"
   );
@@ -77,6 +117,7 @@ function VehiclesInner() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState<string | null>(null);
 
   // Create / Edit modal
   const [formOpen, setFormOpen] = useState(false);
@@ -85,9 +126,13 @@ function VehiclesInner() {
   const [rtoCode, setRtoCode] = useState("");
   const [seriesCode, setSeriesCode] = useState("");
   const [lastFour, setLastFour] = useState("");
-  const [driverName, setDriverName] = useState("");
-  const [contactDetails, setContactDetails] = useState("");
-  const [belongsTo, setBelongsTo] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [vehicleType, setVehicleType] = useState("Lorry");
+  const [capacityTons, setCapacityTons] = useState("");
+  const [notes, setNotes] = useState("");
+  const [selectedDriverId, setSelectedDriverId] = useState("");
+  const [inlineDriverName, setInlineDriverName] = useState("");
+  const [inlineDriverMobile, setInlineDriverMobile] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -95,6 +140,28 @@ function VehiclesInner() {
   const [historyData, setHistoryData] = useState<VehicleDetailData | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
+
+  const loadReferenceMasters = useCallback(async () => {
+    const [ownersRes, driversRes] = await Promise.all([
+      fetch("/api/owners?activeOnly=true&pageSize=200", { cache: "no-store" }),
+      fetch("/api/drivers?status=ACTIVE&pageSize=200", { cache: "no-store" }),
+    ]);
+    if (ownersRes.ok) {
+      const d = await ownersRes.json();
+      setOwners(d.items || []);
+    }
+    if (driversRes.ok) {
+      const d = await driversRes.json();
+      setDrivers(d.items || []);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void loadReferenceMasters();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadReferenceMasters]);
 
   const fetchVehicles = useCallback(async () => {
     setLoading(true);
@@ -107,6 +174,7 @@ function VehiclesInner() {
       });
       if (q.trim()) sp.set("q", q.trim());
       if (stateFilter !== "ALL") sp.set("state", stateFilter);
+      if (ownerFilter !== "ALL") sp.set("customerId", ownerFilter);
 
       const res = await fetch(`/api/vehicles?${sp.toString()}`, { cache: "no-store" });
       if (res.ok) {
@@ -118,7 +186,7 @@ function VehiclesInner() {
     } finally {
       setLoading(false);
     }
-  }, [page, q, stateFilter, sortBy]);
+  }, [page, q, stateFilter, ownerFilter, sortBy]);
 
   useEffect(() => {
     const t = setTimeout(fetchVehicles, 180);
@@ -149,13 +217,17 @@ function VehiclesInner() {
 
   const openCreateModal = () => {
     setEditingVehicle(null);
-    setStateCode("TN");
+    setStateCode(activeStates[0]?.code || "TN");
     setRtoCode("");
     setSeriesCode("");
     setLastFour("");
-    setDriverName("");
-    setContactDetails("");
-    setBelongsTo("");
+    setCustomerId(owners[0]?.id || "");
+    setVehicleType("Lorry");
+    setCapacityTons("");
+    setNotes("");
+    setSelectedDriverId("");
+    setInlineDriverName("");
+    setInlineDriverMobile("");
     setFormError(null);
     setFormOpen(true);
   };
@@ -166,9 +238,13 @@ function VehiclesInner() {
     setRtoCode(v.rtoCode);
     setSeriesCode(v.seriesCode);
     setLastFour(v.lastFour);
-    setDriverName(v.driverName);
-    setContactDetails(v.contactDetails);
-    setBelongsTo(v.belongsTo);
+    setCustomerId(v.customerId || "");
+    setVehicleType(v.vehicleType || "Lorry");
+    setCapacityTons(v.capacityTons || "");
+    setNotes(v.notes || "");
+    setSelectedDriverId(v.currentDriverId || "");
+    setInlineDriverName("");
+    setInlineDriverMobile("");
     setFormError(null);
     setFormOpen(true);
   };
@@ -176,31 +252,59 @@ function VehiclesInner() {
   const handleSaveVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (!customerId) {
+      setFormError("Please select an existing Owner / Transport Company from Owner Master.");
+      return;
+    }
+
     setSaving(true);
     try {
       const url = editingVehicle ? `/api/vehicles/${editingVehicle.id}` : "/api/vehicles";
       const method = editingVehicle ? "PATCH" : "POST";
+      const payload = editingVehicle
+        ? {
+            stateCode,
+            rtoCode,
+            seriesCode,
+            lastFour,
+            customerId,
+            vehicleType,
+            capacityTons,
+            notes,
+            currentDriverId: selectedDriverId || null,
+          }
+        : {
+            stateCode,
+            rtoCode,
+            seriesCode,
+            lastFour,
+            customerId,
+            vehicleType,
+            capacityTons,
+            notes,
+            driverId: selectedDriverId || null,
+            driverName: !selectedDriverId ? inlineDriverName.trim() : undefined,
+            contactDetails: !selectedDriverId ? inlineDriverMobile.trim() : undefined,
+          };
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          stateCode,
-          rtoCode,
-          seriesCode,
-          lastFour,
-          driverName,
-          contactDetails,
-          belongsTo,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to save vehicle");
       }
       setFormOpen(false);
-      fetchVehicles();
+      setBanner(
+        editingVehicle
+          ? `Updated ${data.vehicle.vehicleNumberFormatted} successfully.`
+          : `Registered ${data.vehicle.vehicleNumberFormatted} under selected Owner.`
+      );
+      await Promise.all([fetchVehicles(), loadReferenceMasters()]);
       if (historyData && editingVehicle && historyData.vehicle.id === editingVehicle.id) {
-        openHistory(editingVehicle.id);
+        void openHistory(editingVehicle.id);
       }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to save vehicle");
@@ -217,10 +321,10 @@ function VehiclesInner() {
       >
         <div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
-            Vehicle Management
+            Vehicle Registration &amp; Fleet
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-            Master vehicle registry ({total} vehicles) with deduplicated plates and complete trip logs.
+            Register vehicles under existing Owners ({total} vehicles), assign drivers, and inspect trip logs.
           </p>
         </div>
         <button
@@ -233,10 +337,22 @@ function VehiclesInner() {
         </button>
       </div>
 
+      {banner && (
+        <div className="corporate-card px-4 py-3 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between">
+          <span className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {banner}
+          </span>
+          <button type="button" onClick={() => setBanner(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Filters */}
       <div
         data-gsap="fade-up"
-        className="corporate-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+        className="corporate-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
       >
         <div className="relative lg:col-span-2">
           <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -247,10 +363,27 @@ function VehiclesInner() {
               setPage(1);
               setQ(e.target.value);
             }}
-            placeholder="Search plate, last 4 digits, driver, contact, owner…"
+            placeholder="Search plate, last 4 digits, type, driver, owner…"
             className="w-full corporate-input pl-9 pr-3 py-2 text-xs sm:text-sm"
           />
         </div>
+
+        <select
+          value={ownerFilter}
+          onChange={(e) => {
+            setPage(1);
+            setOwnerFilter(e.target.value);
+          }}
+          className="corporate-input px-3 py-2 text-xs sm:text-sm"
+          aria-label="Filter by Owner Company"
+        >
+          <option value="ALL">All Owner Companies</option>
+          {owners.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name} ({o.ownerCode})
+            </option>
+          ))}
+        </select>
 
         <select
           value={stateFilter}
@@ -291,10 +424,9 @@ function VehiclesInner() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                <th className="py-3 px-4">Vehicle Number</th>
-                <th className="py-3 px-4">Driver Name</th>
-                <th className="py-3 px-4">Contact</th>
-                <th className="py-3 px-4">Belongs To</th>
+                <th className="py-3 px-4">Vehicle Number &amp; Type</th>
+                <th className="py-3 px-4">Owner Company / Name</th>
+                <th className="py-3 px-4">Assigned Driver</th>
                 <th className="py-3 px-4 text-center">Total Trips</th>
                 <th className="py-3 px-4">Last Visit (IST)</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -303,14 +435,14 @@ function VehiclesInner() {
             <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-[var(--text-muted)]">
-                    Loading vehicles…
+                  <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                    Loading registered vehicles…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-[var(--text-muted)]">
-                    No vehicles found. Register one or create a New Vehicle Entry.
+                  <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                    No vehicles found matching your filters.
                   </td>
                 </tr>
               ) : (
@@ -320,15 +452,34 @@ function VehiclesInner() {
                     className="hover:bg-[var(--bg-surface-muted)]/40 transition-colors"
                   >
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <VehiclePlateBadge number={v.vehicleNumberFormatted} />
+                      <button
+                        type="button"
+                        onClick={() => openHistory(v.id)}
+                        className="text-left group"
+                      >
+                        <VehiclePlateBadge number={v.vehicleNumberFormatted} />
+                        <div className="text-[11px] text-[var(--text-muted)] mt-1">
+                          {v.vehicleType || "Lorry"}
+                          {v.capacityTons ? ` • ${v.capacityTons}` : ""}
+                        </div>
+                      </button>
                     </td>
-                    <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
-                      {v.driverName}
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        {v.ownerCompanyName}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {v.ownerCode ? `${v.ownerCode} • ` : ""}
+                        {v.ownerName}
+                      </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                      {v.contactDetails}
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-[var(--text-primary)]">{v.driverName}</div>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                        {v.driverCode ? `${v.driverCode} • ` : ""}
+                        {v.contactDetails}
+                      </div>
                     </td>
-                    <td className="py-3 px-4 text-[var(--text-secondary)]">{v.belongsTo}</td>
                     <td className="py-3 px-4 text-center">
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30 tabular-nums">
                         {v.totalTrips}
@@ -344,7 +495,7 @@ function VehiclesInner() {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]"
                       >
                         <History className="h-3.5 w-3.5" />
-                        <span>History</span>
+                        <span>Trip History</span>
                       </button>
                       <button
                         type="button"
@@ -389,12 +540,17 @@ function VehiclesInner() {
 
       {/* Register / Edit Vehicle Modal */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xl corporate-card overflow-hidden bg-[var(--bg-surface-solid)]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
+          <div
+            style={{ backgroundColor: "var(--bg-surface-solid)" }}
+            className="w-full max-w-xl corporate-card overflow-hidden my-auto"
+          >
             <div className="h-1 w-full fg-prism-bar" />
             <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                {editingVehicle ? `Edit ${editingVehicle.vehicleNumberFormatted}` : "Register New Vehicle"}
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                {editingVehicle
+                  ? `Edit ${editingVehicle.vehicleNumberFormatted}`
+                  : "Register Vehicle Under Existing Owner"}
               </h3>
               <button
                 type="button"
@@ -404,9 +560,9 @@ function VehiclesInner() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveVehicle} className="p-5 space-y-4">
+            <form onSubmit={handleSaveVehicle} className="p-5 space-y-4 text-xs">
               {formError && (
-                <div className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
+                <div className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-600 dark:text-red-300">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{formError}</span>
                 </div>
@@ -414,7 +570,6 @@ function VehiclesInner() {
 
               <FleetVehicleInput
                 lookupEnabled={false}
-                compact
                 stateCode={stateCode}
                 rtoCode={rtoCode}
                 seriesCode={seriesCode}
@@ -428,40 +583,122 @@ function VehiclesInner() {
               />
 
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Driver Name
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  Select Registered Owner / Transport Company <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="text"
+                <select
                   required
-                  value={driverName}
-                  onChange={(e) => setDriverName(e.target.value)}
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
                   className="w-full corporate-input px-3 py-2 text-sm"
-                />
+                >
+                  <option value="">-- Select Owner Master --</option>
+                  {owners.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.ownerCode ? `${o.ownerCode} — ` : ""}
+                      {o.name} (Owner: {o.ownerName || o.name})
+                    </option>
+                  ))}
+                </select>
+                {owners.length === 0 && (
+                  <p className="text-[11px] text-amber-500 mt-1">
+                    No active Owners found. Ask an Administrator to create an Owner in Owner Master first.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                    Vehicle Type <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={vehicleType}
+                    onChange={(e) => setVehicleType(e.target.value)}
+                    className="w-full corporate-input px-3 py-2 text-sm"
+                  >
+                    {VEHICLE_TYPES.map((vt) => (
+                      <option key={vt} value={vt}>
+                        {vt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                    Capacity / Specs (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={capacityTons}
+                    onChange={(e) => setCapacityTons(e.target.value)}
+                    placeholder="e.g., 25 Tons / 6-Axle"
+                    className="w-full corporate-input px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Contact Details
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  Assign Registered Driver
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={contactDetails}
-                  onChange={(e) => setContactDetails(e.target.value)}
-                  className="w-full corporate-input px-3 py-2 text-sm font-mono"
-                />
+                <select
+                  value={selectedDriverId}
+                  onChange={(e) => setSelectedDriverId(e.target.value)}
+                  className="w-full corporate-input px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    {editingVehicle ? "Unassigned / Keep Unassigned" : "-- Register New Driver Below or Assign Later --"}
+                  </option>
+                  {drivers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.driverCode} — {d.name} ({d.mobile})
+                      {d.assignedVehicleNumber && d.id !== editingVehicle?.currentDriverId
+                        ? ` [Currently: ${d.assignedVehicleNumber}]`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
               </div>
 
+              {!editingVehicle && !selectedDriverId && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/40 p-3">
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                      Driver Name (Optional Quick-Add)
+                    </label>
+                    <input
+                      type="text"
+                      value={inlineDriverName}
+                      onChange={(e) => setInlineDriverName(e.target.value)}
+                      placeholder="Driver full name"
+                      className="w-full corporate-input px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                      Driver Mobile
+                    </label>
+                    <input
+                      type="tel"
+                      value={inlineDriverMobile}
+                      onChange={(e) => setInlineDriverMobile(e.target.value)}
+                      placeholder="10-digit mobile"
+                      className="w-full corporate-input px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Belongs To (Company / Owner)
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  Vehicle Notes (Optional)
                 </label>
                 <input
                   type="text"
-                  required
-                  value={belongsTo}
-                  onChange={(e) => setBelongsTo(e.target.value)}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Optional chassis / body details"
                   className="w-full corporate-input px-3 py-2 text-sm"
                 />
               </div>
@@ -491,7 +728,10 @@ function VehiclesInner() {
       {/* Vehicle Trip History Slide-Over Drawer */}
       {(historyLoading || historyData) && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-2xl bg-[var(--bg-surface)] h-full shadow-2xl border-l border-[var(--border-subtle)] flex flex-col">
+          <div
+            style={{ backgroundColor: "var(--bg-surface-solid)" }}
+            className="w-full max-w-2xl h-full shadow-2xl border-l border-[var(--border-subtle)] flex flex-col"
+          >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)]">
               <div className="flex items-center gap-3">
                 <Truck className="h-5 w-5 text-amber-500" />
@@ -501,7 +741,8 @@ function VehiclesInner() {
                   </h3>
                   {historyData && (
                     <p className="text-xs text-[var(--text-muted)]">
-                      {historyData.vehicle.belongsTo} • Driver: {historyData.vehicle.driverName}
+                      {historyData.vehicle.ownerCompanyName} ({historyData.vehicle.vehicleType}) • Current Driver:{" "}
+                      {historyData.vehicle.driverName}
                     </p>
                   )}
                 </div>
@@ -550,7 +791,7 @@ function VehiclesInner() {
 
                 <div className="space-y-3">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Complete Trip Timeline ({historyData.history.length})
+                    Complete Trip Timeline ({historyData.history.length}) — Historical Driver Preserved
                   </h4>
                   {historyData.history.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">
@@ -567,16 +808,28 @@ function VehiclesInner() {
                             <span className="font-mono text-xs text-[var(--text-muted)]">
                               Serial #{tr.serialDisplay}
                             </span>
+                            {tr.tripDate && (
+                              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-muted)]">
+                                {tr.tripDate}
+                              </span>
+                            )}
                           </div>
                           <span className="font-mono text-[11px] text-[var(--text-muted)]">
                             {formatISTDateTime(tr.entryAt)}
                           </span>
                         </div>
 
+                        {tr.startingLocation && tr.destination && (
+                          <div className="text-xs font-semibold text-[var(--text-primary)]">
+                            {tr.startingLocation} → {tr.destination}
+                          </div>
+                        )}
+
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="text-[var(--text-secondary)]">
-                            Driver: <strong className="text-[var(--text-primary)]">{tr.driverName}</strong>{" "}
-                            ({tr.contactDetails})
+                            Driver (Trip Record):{" "}
+                            <strong className="text-[var(--text-primary)]">{tr.driverName}</strong>{" "}
+                            ({tr.contactDetails}) • Owner: {tr.belongsTo}
                           </div>
                           <div className="flex items-center gap-2">
                             <span

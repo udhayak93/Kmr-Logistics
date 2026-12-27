@@ -3,7 +3,7 @@ import { eq, desc, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
 import { customers, vehicles, trips } from "@/db/schema";
-import { requireApiSession } from "@/lib/session";
+import { requireAdminApiSession, requireApiSession } from "@/lib/session";
 import { normalizeName } from "@/lib/vehicle";
 
 export async function GET(
@@ -27,7 +27,7 @@ export async function GET(
       .limit(1);
 
     if (!customer) {
-      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      return NextResponse.json({ error: "Owner / Company not found" }, { status: 404 });
     }
 
     const [customerVehicles, customerTrips, summaryRes] = await Promise.all([
@@ -35,13 +35,13 @@ export async function GET(
         .select()
         .from(vehicles)
         .where(eq(vehicles.customerId, id))
-        .orderBy(desc(vehicles.totalTrips)),
+        .orderBy(desc(vehicles.totalTrips), vehicles.vehicleNumberFormatted),
       db
         .select()
         .from(trips)
         .where(eq(trips.customerId, id))
         .orderBy(desc(trips.entryAt))
-        .limit(50),
+        .limit(100),
       db.execute(sql`
         SELECT
           COALESCE(SUM(CASE WHEN payment_type = 'CASH' THEN paid_amount ELSE 0 END), 0)::float8 AS cash_paid,
@@ -54,8 +54,10 @@ export async function GET(
 
     return NextResponse.json({
       customer,
+      owner: customer,
       summary: {
         vehicleCount: customerVehicles.length,
+        totalTrips: customerTrips.length,
         cashPaid: Number(summaryRes.rows[0]?.cash_paid ?? 0),
         creditPending: Number(summaryRes.rows[0]?.credit_pending ?? 0),
         creditSettled: Number(summaryRes.rows[0]?.credit_settled ?? 0),
@@ -64,8 +66,8 @@ export async function GET(
       recentTrips: customerTrips.map((t) => ({ ...t, amount: Number(t.amount) })),
     });
   } catch (error) {
-    console.error("Customer detail GET error:", error);
-    return NextResponse.json({ error: "Failed to load customer details" }, { status: 500 });
+    console.error("Owner detail GET error:", error);
+    return NextResponse.json({ error: "Failed to load owner details" }, { status: 500 });
   }
 }
 
@@ -73,9 +75,17 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await requireAdminApiSession();
+  if (!guard.session) {
+    return NextResponse.json(
+      {
+        error:
+          guard.status === 401
+            ? "Unauthorized"
+            : "Forbidden: Only Administrators can edit or deactivate Owner records.",
+      },
+      { status: guard.status }
+    );
   }
 
   try {
@@ -91,44 +101,87 @@ export async function PATCH(
       .limit(1);
 
     if (!existing) {
-      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      return NextResponse.json({ error: "Owner / Company not found" }, { status: 404 });
     }
 
     const name = String(body.name ?? existing.name).trim();
     if (!name) {
-      return NextResponse.json({ error: "Customer name cannot be empty" }, { status: 400 });
+      return NextResponse.json({ error: "Owner Company Name cannot be empty" }, { status: 400 });
     }
     const normalized = normalizeName(name);
 
-    const [updated] = await db
-      .update(customers)
-      .set({
-        name,
-        normalizedName: normalized,
-        contactPhone:
-          body.contactPhone !== undefined
-            ? String(body.contactPhone || "").trim() || null
-            : existing.contactPhone,
-        companyType:
-          body.companyType === "OWNER" || body.companyType === "COMPANY"
-            ? body.companyType
-            : existing.companyType,
-        address:
-          body.address !== undefined
-            ? String(body.address || "").trim() || null
-            : existing.address,
-        notes:
-          body.notes !== undefined
-            ? String(body.notes || "").trim() || null
-            : existing.notes,
-        updatedAt: new Date(),
-      })
-      .where(eq(customers.id, id))
-      .returning();
+    if (normalized !== existing.normalizedName) {
+      const conflict = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(eq(customers.normalizedName, normalized))
+        .limit(1);
+      if (conflict.length > 0) {
+        return NextResponse.json(
+          { error: `Another Owner / Company named "${name}" already exists.` },
+          { status: 409 }
+        );
+      }
+    }
 
-    return NextResponse.json({ customer: updated });
+    const ownerName =
+      body.ownerName !== undefined
+        ? String(body.ownerName || name).trim()
+        : existing.ownerName || name;
+
+    const now = new Date();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(customers)
+        .set({
+          name,
+          ownerName,
+          normalizedName: normalized,
+          contactPhone:
+            body.contactPhone !== undefined
+              ? String(body.contactPhone || "").trim() || null
+              : existing.contactPhone,
+          alternatePhone:
+            body.alternatePhone !== undefined
+              ? String(body.alternatePhone || "").trim() || null
+              : existing.alternatePhone,
+          companyType:
+            body.companyType === "OWNER" || body.companyType === "COMPANY"
+              ? body.companyType
+              : existing.companyType,
+          gstNumber:
+            body.gstNumber !== undefined
+              ? String(body.gstNumber || "").trim().toUpperCase() || null
+              : existing.gstNumber,
+          address:
+            body.address !== undefined
+              ? String(body.address || "").trim() || null
+              : existing.address,
+          notes:
+            body.notes !== undefined
+              ? String(body.notes || "").trim() || null
+              : existing.notes,
+          isActive:
+            body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive,
+          updatedAt: now,
+        })
+        .where(eq(customers.id, id))
+        .returning();
+
+      // Keep active vehicles' belongsTo label synchronized without altering historical trips
+      if (name !== existing.name) {
+        await tx
+          .update(vehicles)
+          .set({ belongsTo: name, updatedAt: now })
+          .where(eq(vehicles.customerId, id));
+      }
+
+      return row;
+    });
+
+    return NextResponse.json({ customer: updated, owner: updated });
   } catch (error) {
-    console.error("Customer PATCH error:", error);
-    return NextResponse.json({ error: "Failed to update customer" }, { status: 500 });
+    console.error("Owner PATCH error:", error);
+    return NextResponse.json({ error: "Failed to update owner" }, { status: 500 });
   }
 }

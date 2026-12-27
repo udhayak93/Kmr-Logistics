@@ -3,37 +3,63 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Building2,
   CarFront,
   Route,
-  CalendarPlus,
+  Activity,
+  PauseCircle,
+  CalendarRange,
   Truck,
   LogOut,
   IndianRupee,
   ClockAlert,
-  ArrowUpRight,
   RefreshCw,
   PlusCircle,
   Printer,
+  FileDown,
+  Search,
+  FileSpreadsheet,
+  ShieldCheck,
+  UserCheck,
 } from "lucide-react";
 import { usePageReveal } from "@/lib/gsap-utils";
-import { formatINR, formatISTDateTime } from "@/lib/ist";
+import { formatINR, formatISTDateTime, getISTDateString } from "@/lib/ist";
+import { downloadCsv } from "@/lib/csv-export";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
 
-interface DashboardData {
-  todayIST: string;
+interface FleetVehicleRow {
+  vehicleId: string;
+  vehicleNumber: string;
+  vehicleType: string;
+  ownerId: string | null;
+  ownerCode: string;
+  ownerCompanyName: string;
+  ownerName: string;
+  driverName: string;
+  driverMobile: string;
+  dailyTripCount: number;
+  monthlyTripCount: number;
+  status: "Running" | "Idle";
+}
+
+interface FleetDashboardData {
+  targetDate: string;
+  targetMonth: string;
   kpis: {
-    totalVehicles: number;
-    totalTrips: number;
-    todayEntries: number;
+    totalOwnerCompanies: number;
+    totalRegisteredVehicles: number;
+    todayRunningVehicles: number;
+    todayIdleVehicles: number;
+    todayTotalTrips: number;
+    monthlyTotalTrips: number;
     todayLoadTokens: number;
     todayOutTokens: number;
     cashCollection: number;
-    todayCashCollection: number;
     creditPending: number;
-    todayCreditPending: number;
     pendingCreditCount: number;
   };
+  vehicles: FleetVehicleRow[];
   recentTrips: Array<{
     id: string;
     serialDisplay: string;
@@ -41,6 +67,9 @@ interface DashboardData {
     vehicleNumberFormatted: string;
     driverName: string;
     belongsTo: string;
+    startingLocation: string | null;
+    destination: string | null;
+    tripDate: string | null;
     tripNumber: number;
     paymentType: "CASH" | "CREDIT";
     amount: number;
@@ -53,13 +82,19 @@ interface DashboardData {
     day: string;
     label: string;
     entries: number;
-    cashTrips: number;
-    creditTrips: number;
   }>;
 }
 
-export function DashboardClient() {
-  const [data, setData] = useState<DashboardData | null>(null);
+export function DashboardClient({ userRole = "staff" }: { userRole?: string }) {
+  const isAdmin = userRole === "admin";
+  const todayDefault = getISTDateString();
+
+  const [targetDate, setTargetDate] = useState(todayDefault);
+  const [targetMonth, setTargetMonth] = useState(todayDefault.slice(0, 7));
+  const [ownerQ, setOwnerQ] = useState("");
+  const [vehicleQ, setVehicleQ] = useState("");
+
+  const [data, setData] = useState<FleetDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [printToken, setPrintToken] = useState<PrintableTokenData | null>(null);
@@ -70,8 +105,17 @@ export function DashboardClient() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/dashboard", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load dashboard metrics");
+      const sp = new URLSearchParams({
+        date: targetDate,
+        month: targetMonth,
+      });
+      if (ownerQ.trim()) sp.set("ownerQ", ownerQ.trim());
+      if (vehicleQ.trim()) sp.set("vehicleQ", vehicleQ.trim());
+
+      const res = await fetch(`/api/fleet/dashboard?${sp.toString()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to load fleet dashboard metrics");
       const json = await res.json();
       setData(json);
     } catch (err) {
@@ -79,74 +123,64 @@ export function DashboardClient() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [targetDate, targetMonth, ownerQ, vehicleQ]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      void loadDashboard();
-    }, 0);
+    const t = setTimeout(loadDashboard, 160);
     return () => clearTimeout(t);
   }, [loadDashboard]);
 
   const kpis = data?.kpis;
   const maxWeekly = Math.max(1, ...(data?.weeklySeries.map((d) => d.entries) ?? [1]));
 
-  const kpiCards = [
+  const fleetCards = [
     {
-      label: "Total Vehicles",
-      value: kpis ? kpis.totalVehicles.toLocaleString("en-IN") : "—",
-      sub: "Registered fleet master",
+      label: "Total Owner Companies",
+      value: kpis ? kpis.totalOwnerCompanies.toLocaleString("en-IN") : "—",
+      sub: "Active registered owners",
+      icon: Building2,
+      accent: "text-[#6555D9] dark:text-[#A599FF] bg-[#6555D9]/12",
+      href: "/owners",
+    },
+    {
+      label: "Total Registered Vehicles",
+      value: kpis ? kpis.totalRegisteredVehicles.toLocaleString("en-IN") : "—",
+      sub: "Active fleet master",
       icon: CarFront,
       accent: "text-sky-600 dark:text-sky-400 bg-sky-500/10",
       href: "/vehicles",
     },
     {
-      label: "Total Trips",
-      value: kpis ? kpis.totalTrips.toLocaleString("en-IN") : "—",
-      sub: "Lifetime recorded trips",
+      label: "Today's Running Vehicles",
+      value: kpis ? kpis.todayRunningVehicles.toLocaleString("en-IN") : "—",
+      sub: `Operated on ${data?.targetDate || targetDate}`,
+      icon: Activity,
+      accent: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+      href: "/reports/daily",
+    },
+    {
+      label: "Today's Idle Vehicles",
+      value: kpis ? kpis.todayIdleVehicles.toLocaleString("en-IN") : "—",
+      sub: "0 trips on selected date",
+      icon: PauseCircle,
+      accent: "text-amber-600 dark:text-amber-400 bg-amber-500/10",
+      href: "/reports/daily",
+    },
+    {
+      label: "Today's Total Trips",
+      value: kpis ? kpis.todayTotalTrips.toLocaleString("en-IN") : "—",
+      sub: `IST • ${data?.targetDate || targetDate}`,
       icon: Route,
       accent: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
-      href: "/reports",
+      href: "/trips",
     },
     {
-      label: "Today's Entries",
-      value: kpis ? kpis.todayEntries.toLocaleString("en-IN") : "—",
-      sub: data?.todayIST ? `IST • ${data.todayIST}` : "Today (IST)",
-      icon: CalendarPlus,
-      accent: "text-blue-600 dark:text-blue-400 bg-blue-500/10",
-      href: "/entry",
-    },
-    {
-      label: "Today's Load Tokens",
-      value: kpis ? kpis.todayLoadTokens.toLocaleString("en-IN") : "—",
-      sub: "Hitachi loading passes",
-      icon: Truck,
-      accent: "text-amber-600 dark:text-amber-400 bg-amber-500/10",
-      href: "/tokens/load",
-    },
-    {
-      label: "Today's OUT Tokens",
-      value: kpis ? kpis.todayOutTokens.toLocaleString("en-IN") : "—",
-      sub: "Vehicle exit passes",
-      icon: LogOut,
+      label: "Monthly Total Trips",
+      value: kpis ? kpis.monthlyTotalTrips.toLocaleString("en-IN") : "—",
+      sub: `Month ${data?.targetMonth || targetMonth}`,
+      icon: CalendarRange,
       accent: "text-cyan-600 dark:text-cyan-400 bg-cyan-500/10",
-      href: "/tokens/out",
-    },
-    {
-      label: "CASH Collection",
-      value: kpis ? formatINR(kpis.cashCollection) : "—",
-      sub: kpis ? `Today: ${formatINR(kpis.todayCashCollection)}` : "Total cash received",
-      icon: IndianRupee,
-      accent: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-      href: "/payments",
-    },
-    {
-      label: "CREDIT Pending",
-      value: kpis ? formatINR(kpis.creditPending) : "—",
-      sub: kpis ? `${kpis.pendingCreditCount} unpaid trips` : "Outstanding credit",
-      icon: ClockAlert,
-      accent: "text-rose-600 dark:text-rose-400 bg-rose-500/10",
-      href: "/payments?status=PENDING",
+      href: "/reports/monthly",
     },
   ];
 
@@ -167,23 +201,57 @@ export function DashboardClient() {
         vehicleNumberFormatted: json.token.vehicleNumberFormatted,
         printCount: json.token.printCount,
       });
-      loadDashboard();
+      void loadDashboard();
     }
+  };
+
+  const handleExportFleetCsv = () => {
+    if (!data) return;
+    downloadCsv(
+      `kmr-fleet-status-${data.targetDate}`,
+      [
+        "Vehicle Number",
+        "Vehicle Type",
+        "Owner Company Name",
+        "Owner Name",
+        "Assigned Driver",
+        "Driver Mobile",
+        `Daily Trips (${data.targetDate})`,
+        `Monthly Trips (${data.targetMonth})`,
+        "Status",
+      ],
+      data.vehicles.map((v) => [
+        v.vehicleNumber,
+        v.vehicleType,
+        v.ownerCompanyName,
+        v.ownerName,
+        v.driverName,
+        v.driverMobile,
+        v.dailyTripCount,
+        v.monthlyTripCount,
+        v.status,
+      ])
+    );
   };
 
   return (
     <div ref={revealRef} className="space-y-6">
-      {/* Page Header */}
+      {/* Header */}
       <div
         data-gsap="page-header"
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
-            Operations Overview
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[var(--text-primary)]">
+              {isAdmin ? "Admin Fleet & Operations Dashboard" : "Staff Operations Dashboard"}
+            </h1>
+            <span className="rounded-full border border-[#12A89A]/35 bg-[#12A89A]/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2]">
+              {isAdmin ? "ADMIN" : "STAFF"}
+            </span>
+          </div>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-            Real-time fleet dispatch, token flow, and settlement ledger for KMR LOGISTICS, Uthukottai.
+            Live Fleet, Owner Company utilization, Trip Dispatch &amp; Token Control for KMR LOGISTICS, Uthukottai.
           </p>
         </div>
 
@@ -192,31 +260,31 @@ export function DashboardClient() {
             type="button"
             onClick={loadDashboard}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
           <Link
-            href="/tokens/load"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+            href="/reports/daily"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
           >
-            <Truck className="h-3.5 w-3.5 text-amber-500" />
-            <span>Load Token</span>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#6555D9]" />
+            <span>Daily Owner Report</span>
           </Link>
           <Link
-            href="/tokens/out"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] transition-colors"
+            href="/reports/monthly"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
           >
-            <LogOut className="h-3.5 w-3.5 text-cyan-500" />
-            <span>OUT Token</span>
+            <CalendarRange className="h-3.5 w-3.5 text-[#12A89A]" />
+            <span>Monthly Report</span>
           </Link>
           <Link
             href="/entry"
             className="fg-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold tracking-wide"
           >
             <PlusCircle className="h-3.5 w-3.5" />
-            <span>New Entry</span>
+            <span>Trip Entry</span>
           </Link>
         </div>
       </div>
@@ -227,16 +295,16 @@ export function DashboardClient() {
         </div>
       )}
 
-      {/* 7 Required KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7 gap-3.5">
-        {kpiCards.map((card) => {
+      {/* Primary 6 Fleet KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        {fleetCards.map((card) => {
           const Icon = card.icon;
           return (
             <Link
               key={card.label}
               href={card.href}
               data-gsap="kpi-card"
-              className="corporate-card kpi-card-hover p-4 group flex flex-col justify-between overflow-hidden relative"
+              className="corporate-card kpi-card-hover p-4 group flex flex-col justify-between relative overflow-hidden"
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] leading-snug">
@@ -247,16 +315,15 @@ export function DashboardClient() {
                 </span>
               </div>
               <div className="mt-3">
-                <div className="text-xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                <div className="text-2xl font-black tracking-tight text-[var(--text-primary)] tabular-nums font-mono">
                   {loading && !data ? (
-                    <span className="inline-block h-6 w-16 rounded bg-[var(--bg-surface-muted)] animate-pulse" />
+                    <span className="inline-block h-6 w-14 rounded bg-[var(--bg-surface-muted)] animate-pulse" />
                   ) : (
                     card.value
                   )}
                 </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                  <span className="truncate">{card.sub}</span>
-                  <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                <div className="mt-1 text-[11px] text-[var(--text-muted)] truncate">
+                  {card.sub}
                 </div>
               </div>
             </Link>
@@ -264,26 +331,246 @@ export function DashboardClient() {
         })}
       </div>
 
-      {/* Main Content Split: 7-Day Activity + Recent Trips */}
+      {/* Secondary Gate & Quick Navigation Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <Link href="/tokens/load" className="corporate-card p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              Load Tokens ({targetDate})
+            </div>
+            <div className="text-lg font-bold font-mono mt-0.5">
+              {kpis?.todayLoadTokens ?? 0}
+            </div>
+          </div>
+          <Truck className="h-5 w-5 text-amber-500" />
+        </Link>
+        <Link href="/tokens/out" className="corporate-card p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              OUT Tokens ({targetDate})
+            </div>
+            <div className="text-lg font-bold font-mono mt-0.5">
+              {kpis?.todayOutTokens ?? 0}
+            </div>
+          </div>
+          <LogOut className="h-5 w-5 text-cyan-500" />
+        </Link>
+        <Link href="/payments" className="corporate-card p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              CASH Collection
+            </div>
+            <div className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {formatINR(kpis?.cashCollection ?? 0)}
+            </div>
+          </div>
+          <IndianRupee className="h-5 w-5 text-emerald-500" />
+        </Link>
+        <Link
+          href="/payments?status=PENDING"
+          className="corporate-card p-3.5 flex items-center justify-between"
+        >
+          <div>
+            <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              CREDIT Pending ({kpis?.pendingCreditCount ?? 0})
+            </div>
+            <div className="text-lg font-bold font-mono text-rose-600 dark:text-rose-400 mt-0.5">
+              {formatINR(kpis?.creditPending ?? 0)}
+            </div>
+          </div>
+          <ClockAlert className="h-5 w-5 text-rose-500" />
+        </Link>
+      </div>
+
+      {/* Role-Focused Quick Actions */}
+      <div className="corporate-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            href="/vehicles"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface-muted)] hover:brightness-95 font-semibold"
+          >
+            <CarFront className="h-3.5 w-3.5 text-sky-500" />
+            <span>Register Vehicle</span>
+          </Link>
+          <Link
+            href="/drivers"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface-muted)] hover:brightness-95 font-semibold"
+          >
+            <UserCheck className="h-3.5 w-3.5 text-[#12A89A]" />
+            <span>Manage Drivers</span>
+          </Link>
+          <Link
+            href="/owners"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface-muted)] hover:brightness-95 font-semibold"
+          >
+            <Building2 className="h-3.5 w-3.5 text-[#6555D9]" />
+            <span>{isAdmin ? "Manage Owners" : "View Owners"}</span>
+          </Link>
+          {isAdmin && (
+            <Link
+              href="/users"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] font-semibold"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Staff &amp; User Management</span>
+            </Link>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportFleetCsv}
+          disabled={!data || data.vehicles.length === 0}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] disabled:opacity-50"
+        >
+          <FileDown className="h-3.5 w-3.5 text-emerald-500" />
+          <span>Export Fleet CSV</span>
+        </button>
+      </div>
+
+      {/* Live Fleet Status Filters & Table */}
+      <div data-gsap="fade-up" className="corporate-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Live Fleet Status &amp; Vehicle Trip Summary
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Click any Vehicle Number to view its complete historical trip details.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <input
+              type="date"
+              value={targetDate}
+              onChange={(e) => {
+                setTargetDate(e.target.value);
+                if (e.target.value) setTargetMonth(e.target.value.slice(0, 7));
+              }}
+              className="corporate-input px-2.5 py-1.5 text-xs font-mono"
+              aria-label="Daily Filter Date"
+            />
+            <input
+              type="month"
+              value={targetMonth}
+              onChange={(e) => setTargetMonth(e.target.value)}
+              className="corporate-input px-2.5 py-1.5 text-xs font-mono"
+              aria-label="Monthly Filter Month"
+            />
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ownerQ}
+                onChange={(e) => setOwnerQ(e.target.value)}
+                placeholder="Owner Company…"
+                className="w-full corporate-input pl-8 pr-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={vehicleQ}
+                onChange={(e) => setVehicleQ(e.target.value)}
+                placeholder="Vehicle Number…"
+                className="w-full corporate-input pl-8 pr-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <th className="py-2.5 px-4">Vehicle Number</th>
+                <th className="py-2.5 px-4">Owner Company</th>
+                <th className="py-2.5 px-4">Owner Name</th>
+                <th className="py-2.5 px-4">Assigned Driver</th>
+                <th className="py-2.5 px-4 text-center">Daily Trips</th>
+                <th className="py-2.5 px-4 text-center">Monthly Trips</th>
+                <th className="py-2.5 px-4 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {loading && !data ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                    Loading live fleet status…
+                  </td>
+                </tr>
+              ) : !data || data.vehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                    No registered vehicles found for the selected search filters.
+                  </td>
+                </tr>
+              ) : (
+                data.vehicles.map((v) => (
+                  <tr key={v.vehicleId} className="hover:bg-[var(--bg-surface-muted)]/40">
+                    <td className="py-2.5 px-4 whitespace-nowrap">
+                      <Link href={`/vehicles?id=${v.vehicleId}`} className="hover:opacity-85">
+                        <VehiclePlateBadge number={v.vehicleNumber} />
+                      </Link>
+                      <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                        {v.vehicleType}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)]">
+                      {v.ownerCompanyName}
+                    </td>
+                    <td className="py-2.5 px-4 text-[var(--text-secondary)]">{v.ownerName}</td>
+                    <td className="py-2.5 px-4">
+                      <div>{v.driverName}</div>
+                      <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                        {v.driverMobile}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 text-center font-mono font-black text-sm tabular-nums">
+                      {v.dailyTripCount}
+                    </td>
+                    <td className="py-2.5 px-4 text-center font-mono font-bold text-[#6555D9] dark:text-[#A599FF] tabular-nums">
+                      {v.monthlyTripCount}
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          v.status === "Running"
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-slate-500/15 text-slate-600 dark:text-slate-400"
+                        }`}
+                      >
+                        {v.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Bottom Split: 7-Day Activity + Recent Trips */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* 7-Day Dispatch Bar Visualization */}
         <div data-gsap="fade-up" className="lg:col-span-4 corporate-card p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                7-Day Dispatch Volume
+                7-Day Trip Volume
               </h2>
-              <p className="text-xs text-[var(--text-muted)]">IST daily trip count (CASH vs CREDIT)</p>
+              <p className="text-xs text-[var(--text-muted)]">Daily trips ending {targetDate}</p>
             </div>
             <Link
-              href="/reports"
+              href="/reports/daily"
               className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
             >
-              Full Reports
+              Owner Report
             </Link>
           </div>
 
-          <div className="flex-1 flex items-end justify-between gap-2 pt-4 min-h-[180px]">
+          <div className="flex-1 flex items-end justify-between gap-2 pt-4 min-h-[170px]">
             {(data?.weeklySeries || []).map((day) => {
               const heightPct = Math.round((day.entries / maxWeekly) * 100);
               return (
@@ -291,11 +578,10 @@ export function DashboardClient() {
                   <span className="text-[11px] font-mono font-semibold text-[var(--text-secondary)] tabular-nums">
                     {day.entries}
                   </span>
-                  <div className="w-full max-w-[34px] h-32 rounded-md bg-[var(--bg-surface-muted)] flex items-end overflow-hidden p-0.5">
+                  <div className="w-full max-w-[34px] h-28 rounded-md bg-[var(--bg-surface-muted)] flex items-end overflow-hidden p-0.5">
                     <div
                       className="w-full rounded-sm bg-gradient-to-t from-[#6555D9] via-[#3478E5] to-[#12A89A] transition-all duration-300"
                       style={{ height: `${Math.max(day.entries > 0 ? 10 : 0, heightPct)}%` }}
-                      title={`${day.day}: ${day.entries} trips (${day.cashTrips} CASH, ${day.creditTrips} CREDIT)`}
                     />
                   </div>
                   <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -307,22 +593,21 @@ export function DashboardClient() {
           </div>
         </div>
 
-        {/* Recent Gate Entries & Token Status */}
         <div data-gsap="fade-up" className="lg:col-span-8 corporate-card overflow-hidden flex flex-col">
           <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Recent Vehicle Entries
+                Recent Trips &amp; Gate Tokens
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Latest trips with single-click Load &amp; OUT token dispatch
+                Latest recorded trips with route and single-click Load / OUT token print
               </p>
             </div>
             <Link
-              href="/tokens/history"
+              href="/trips"
               className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
             >
-              Token History →
+              All Trip History →
             </Link>
           </div>
 
@@ -332,8 +617,8 @@ export function DashboardClient() {
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   <th className="py-2.5 px-3">Serial</th>
                   <th className="py-2.5 px-3">Vehicle</th>
-                  <th className="py-2.5 px-3">Belongs To / Driver</th>
-                  <th className="py-2.5 px-3">Payment</th>
+                  <th className="py-2.5 px-3">Owner &amp; Driver</th>
+                  <th className="py-2.5 px-3">Route</th>
                   <th className="py-2.5 px-3">Tokens</th>
                   <th className="py-2.5 px-3 text-right">Entry (IST)</th>
                 </tr>
@@ -342,25 +627,13 @@ export function DashboardClient() {
                 {loading && !data ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-[var(--text-muted)]">
-                      Loading recent entries…
+                      Loading recent trips…
                     </td>
                   </tr>
                 ) : data && data.recentTrips.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center">
-                      <p className="text-sm font-medium text-[var(--text-primary)]">
-                        No vehicle entries recorded yet
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)] mt-1">
-                        Create your first vehicle entry to generate sequential serial numbers and tokens.
-                      </p>
-                      <Link
-                        href="/entry"
-                        className="mt-3 fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
-                      >
-                        <PlusCircle className="h-3.5 w-3.5" />
-                        <span>Create First Entry</span>
-                      </Link>
+                    <td colSpan={6} className="py-10 text-center text-[var(--text-muted)]">
+                      No trips recorded yet.
                     </td>
                   </tr>
                 ) : (
@@ -369,56 +642,38 @@ export function DashboardClient() {
                       key={trip.id}
                       className="hover:bg-[var(--bg-surface-muted)]/40 transition-colors"
                     >
-                      <td className="py-2.5 px-3 font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap tabular-nums">
+                      <td className="py-2.5 px-3 font-mono font-semibold whitespace-nowrap">
                         #{trip.serialDisplay}
                         <span className="ml-1.5 text-[10px] font-sans px-1.5 py-0.5 rounded bg-[var(--bg-surface-muted)] text-[var(--text-muted)]">
                           T{trip.tripNumber}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <Link href={`/vehicles?id=${trip.vehicleId}`} className="hover:opacity-85">
+                        <Link href={`/vehicles?id=${trip.vehicleId}`}>
                           <VehiclePlateBadge number={trip.vehicleNumberFormatted} />
                         </Link>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-medium text-[var(--text-primary)] truncate max-w-[140px]">
-                          {trip.belongsTo}
-                        </div>
+                        <div className="font-medium truncate max-w-[140px]">{trip.belongsTo}</div>
                         <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">
                           {trip.driverName}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            trip.paymentType === "CASH"
-                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                              : "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                          }`}
-                        >
-                          {trip.paymentType}
-                        </span>
-                        {trip.amount > 0 && (
-                          <span className="ml-1.5 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                            {formatINR(trip.amount)}
-                          </span>
-                        )}
+                      <td className="py-2.5 px-3 text-[11px]">
+                        {trip.startingLocation && trip.destination
+                          ? `${trip.startingLocation} → ${trip.destination}`
+                          : trip.paymentType}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleQuickTokenOpen(trip.id, "LOAD")}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border ${
                               trip.loadTokenNumber
                                 ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                                : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+                                : "border-[var(--border-strong)] text-[var(--text-secondary)]"
                             }`}
-                            title={
-                              trip.loadTokenNumber
-                                ? `Reprint ${trip.loadTokenNumber}`
-                                : "Issue Load Token"
-                            }
                           >
                             <Printer className="h-3 w-3" />
                             <span>{trip.loadTokenNumber || "Load"}</span>
@@ -426,23 +681,18 @@ export function DashboardClient() {
                           <button
                             type="button"
                             onClick={() => handleQuickTokenOpen(trip.id, "OUT")}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border ${
                               trip.outTokenNumber
                                 ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                                : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+                                : "border-[var(--border-strong)] text-[var(--text-secondary)]"
                             }`}
-                            title={
-                              trip.outTokenNumber
-                                ? `Reprint ${trip.outTokenNumber}`
-                                : "Issue OUT Token"
-                            }
                           >
                             <Printer className="h-3 w-3" />
                             <span>{trip.outTokenNumber || "OUT"}</span>
                           </button>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap tabular-nums">
+                      <td className="py-2.5 px-3 text-right font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap">
                         {formatISTDateTime(trip.entryAt)}
                       </td>
                     </tr>

@@ -3,7 +3,7 @@ import { eq, and } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
 import { appSettings, registrationStates } from "@/db/schema";
-import { requireApiSession } from "@/lib/session";
+import { requireAdminApiSession, requireApiSession } from "@/lib/session";
 
 export async function GET() {
   const session = await requireApiSession();
@@ -32,9 +32,17 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await requireAdminApiSession();
+  if (!guard.session) {
+    return NextResponse.json(
+      {
+        error:
+          guard.status === 401
+            ? "Unauthorized"
+            : "Forbidden: Only Administrators can update application settings.",
+      },
+      { status: guard.status }
+    );
   }
 
   try {
@@ -48,7 +56,6 @@ export async function PATCH(req: NextRequest) {
         .replace(/[^A-Z]/g, "")
         .slice(0, 3) || "TN";
 
-    // Ensure selected default state is an active configured state
     const [validState] = await db
       .select({ code: registrationStates.code })
       .from(registrationStates)

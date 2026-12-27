@@ -70,7 +70,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newRole, setNewRole] = useState<"operator" | "admin" | "viewer">("operator");
+  const [newRole, setNewRole] = useState<"staff" | "admin" | "viewer">("staff");
   const [creatingUser, setCreatingUser] = useState(false);
   const [userMsg, setUserMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -718,21 +718,21 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
               <input
                 type="password"
                 required
-                minLength={8}
+                minLength={6}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Initial Password (8+ chars)"
+                placeholder="Initial Password (6+ chars)"
                 className="corporate-input px-3 py-2 text-xs"
               />
               <div className="flex gap-2">
                 <select
                   value={newRole}
                   onChange={(e) =>
-                    setNewRole(e.target.value as "operator" | "admin" | "viewer")
+                    setNewRole(e.target.value as "staff" | "admin" | "viewer")
                   }
                   className="flex-1 corporate-input px-2.5 py-2 text-xs"
                 >
-                  <option value="operator">Operator</option>
+                  <option value="staff">Staff</option>
                   <option value="admin">Admin</option>
                   <option value="viewer">Viewer</option>
                 </select>

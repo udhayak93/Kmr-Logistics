@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and, ne } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
-import { vehicles, trips, tokens, payments, customers } from "@/db/schema";
-import { requireApiSession } from "@/lib/session";
-import { buildVehicleParts, normalizeName, validateVehicleParts } from "@/lib/vehicle";
+import { vehicles, trips, tokens, payments, customers, drivers } from "@/db/schema";
+import { requireApiSession, requireFleetWriteApiSession } from "@/lib/session";
+import { buildVehicleParts, validateVehicleParts } from "@/lib/vehicle";
 
 export async function GET(
   _req: NextRequest,
@@ -30,7 +30,13 @@ export async function GET(
       return NextResponse.json({ error: "Vehicle not found" }, { status: 404 });
     }
 
-    const [tripRows, paymentSummary] = await Promise.all([
+    const [ownerRow, driverRow, tripRows, paymentSummary] = await Promise.all([
+      vehicle.customerId
+        ? db.select().from(customers).where(eq(customers.id, vehicle.customerId)).limit(1)
+        : Promise.resolve([]),
+      vehicle.currentDriverId
+        ? db.select().from(drivers).where(eq(drivers.id, vehicle.currentDriverId)).limit(1)
+        : Promise.resolve([]),
       db
         .select()
         .from(trips)
@@ -47,7 +53,10 @@ export async function GET(
     ]);
 
     const tripIds = tripRows.map((t) => t.id);
-    const tokensByTrip: Record<string, { load: typeof tokens.$inferSelect | null; out: typeof tokens.$inferSelect | null }> = {};
+    const tokensByTrip: Record<
+      string,
+      { load: typeof tokens.$inferSelect | null; out: typeof tokens.$inferSelect | null }
+    > = {};
     const paymentsByTrip: Record<string, typeof payments.$inferSelect> = {};
 
     if (tripIds.length > 0) {
@@ -73,8 +82,23 @@ export async function GET(
       }
     }
 
+    const owner = ownerRow[0] || null;
+    const driver = driverRow[0] || null;
+
     return NextResponse.json({
-      vehicle,
+      vehicle: {
+        ...vehicle,
+        ownerCode: owner?.ownerCode || "",
+        ownerCompanyName: owner?.name || vehicle.belongsTo,
+        ownerName: owner?.ownerName || owner?.name || vehicle.belongsTo,
+        ownerMobile: owner?.contactPhone || "",
+        driverCode: driver?.driverCode || "",
+        driverName: driver?.name || vehicle.driverName,
+        driverMobile: driver?.mobile || vehicle.contactDetails,
+        driverLicenseNumber: driver?.licenseNumber || "",
+      },
+      owner,
+      driver,
       summary: {
         totalTrips: vehicle.totalTrips,
         totalCashPaid: Number(paymentSummary.rows[0]?.total_cash_paid ?? 0),
@@ -105,9 +129,12 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await requireFleetWriteApiSession();
+  if (!guard.session) {
+    return NextResponse.json(
+      { error: guard.status === 401 ? "Unauthorized" : "Forbidden: Write permission required" },
+      { status: guard.status }
+    );
   }
 
   try {
@@ -154,42 +181,96 @@ export async function PATCH(
       }
     }
 
-    const driverName = String(body.driverName ?? existing.driverName).trim();
-    const contactDetails = String(body.contactDetails ?? existing.contactDetails).trim();
-    const belongsTo = String(body.belongsTo ?? existing.belongsTo).trim();
-
-    if (!driverName || !contactDetails || !belongsTo) {
-      return NextResponse.json(
-        { error: "Driver Name, Contact Details, and Belongs To cannot be empty." },
-        { status: 400 }
-      );
-    }
-
-    const updated = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       let customerId = existing.customerId;
-      if (belongsTo !== existing.belongsTo) {
-        const normCust = normalizeName(belongsTo);
-        const custRows = await tx
+      let belongsTo = existing.belongsTo;
+
+      if (body.customerId && body.customerId !== existing.customerId) {
+        const [owner] = await tx
           .select()
           .from(customers)
-          .where(eq(customers.normalizedName, normCust))
+          .where(eq(customers.id, String(body.customerId)))
           .limit(1);
-        if (custRows.length > 0) {
-          customerId = custRows[0].id;
-        } else {
-          const [newCust] = await tx
-            .insert(customers)
-            .values({
-              name: belongsTo,
-              normalizedName: normCust,
-              contactPhone: contactDetails,
-              companyType: "COMPANY",
-            })
-            .returning();
-          customerId = newCust.id;
+        if (!owner) {
+          return { errorStatus: 404 as const, error: "Selected Owner does not exist." };
+        }
+        customerId = owner.id;
+        belongsTo = owner.name;
+      }
+
+      let currentDriverId = existing.currentDriverId;
+      let driverName = String(body.driverName ?? existing.driverName).trim();
+      let contactDetails = String(body.contactDetails ?? existing.contactDetails).trim();
+
+      if (body.currentDriverId !== undefined) {
+        const nextDriverId = body.currentDriverId ? String(body.currentDriverId) : null;
+        if (nextDriverId !== existing.currentDriverId) {
+          // Unlink previous driver if pointing to this vehicle
+          if (existing.currentDriverId) {
+            await tx
+              .update(drivers)
+              .set({ assignedVehicleId: null, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(drivers.id, existing.currentDriverId),
+                  eq(drivers.assignedVehicleId, id)
+                )
+              );
+          }
+
+          if (nextDriverId) {
+            const [drv] = await tx
+              .select()
+              .from(drivers)
+              .where(eq(drivers.id, nextDriverId))
+              .limit(1);
+            if (!drv) {
+              return { errorStatus: 404 as const, error: "Selected driver not found." };
+            }
+            if (drv.assignedVehicleId && drv.assignedVehicleId !== id) {
+              await tx
+                .update(vehicles)
+                .set({ currentDriverId: null, updatedAt: new Date() })
+                .where(eq(vehicles.id, drv.assignedVehicleId));
+            }
+            await tx
+              .update(drivers)
+              .set({ assignedVehicleId: id, updatedAt: new Date() })
+              .where(eq(drivers.id, nextDriverId));
+
+            currentDriverId = drv.id;
+            driverName = drv.name;
+            contactDetails = drv.mobile;
+          } else {
+            currentDriverId = null;
+            driverName = "Unassigned";
+            contactDetails = "—";
+          }
         }
       }
 
+      const vehicleType =
+        body.vehicleType !== undefined
+          ? String(body.vehicleType || "Lorry").trim() || "Lorry"
+          : existing.vehicleType;
+      const capacityTons =
+        body.capacityTons !== undefined
+          ? String(body.capacityTons || "").trim() || null
+          : existing.capacityTons;
+      const notes =
+        body.notes !== undefined ? String(body.notes || "").trim() || null : existing.notes;
+      const isActive =
+        body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive;
+
+      // Clear any duplicate vehicle pointers pointing to the same driver
+      if (currentDriverId) {
+        await tx
+          .update(vehicles)
+          .set({ currentDriverId: null })
+          .where(and(eq(vehicles.currentDriverId, currentDriverId), ne(vehicles.id, id)));
+      }
+
+      // Notice: historical trips retain their original snapshots and are NEVER overwritten
       const [row] = await tx
         .update(vehicles)
         .set({
@@ -203,6 +284,11 @@ export async function PATCH(
                 vehicleNumberNormalized: parts.normalized,
               }
             : {}),
+          vehicleType,
+          capacityTons,
+          notes,
+          isActive,
+          currentDriverId,
           driverName,
           contactDetails,
           belongsTo,
@@ -212,10 +298,14 @@ export async function PATCH(
         .where(eq(vehicles.id, id))
         .returning();
 
-      return row;
+      return { ok: true as const, vehicle: row };
     });
 
-    return NextResponse.json({ vehicle: updated });
+    if ("errorStatus" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.errorStatus });
+    }
+
+    return NextResponse.json({ vehicle: result.vehicle });
   } catch (error) {
     console.error("Vehicle PATCH error:", error);
     return NextResponse.json({ error: "Failed to update vehicle" }, { status: 500 });

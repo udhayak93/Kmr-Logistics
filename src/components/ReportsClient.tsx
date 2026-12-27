@@ -1,10 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   FileDown,
   Printer,
   RefreshCw,
+  FileSpreadsheet,
+  CalendarRange,
+  CarFront,
 } from "lucide-react";
 import { formatINR, formatISTDateTime, getISTDateString } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
@@ -227,6 +231,58 @@ export function ReportsClient() {
             <span>{exportingPdf ? "Exporting..." : "Export PDF"}</span>
           </button>
         </div>
+      </div>
+
+      {/* Quick Fleet Reports Strip */}
+      <div data-gsap="fade-up" className="no-print grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Link
+          href="/reports/daily"
+          className="corporate-card kpi-card-hover p-4 flex items-center gap-3"
+        >
+          <span className="p-2 rounded-xl bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF]">
+            <FileSpreadsheet className="h-4 w-4" />
+          </span>
+          <div>
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              Daily Owner Company Report
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Grouped by Owner • Running &amp; Idle vehicles
+            </div>
+          </div>
+        </Link>
+        <Link
+          href="/reports/monthly"
+          className="corporate-card kpi-card-hover p-4 flex items-center gap-3"
+        >
+          <span className="p-2 rounded-xl bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2]">
+            <CalendarRange className="h-4 w-4" />
+          </span>
+          <div>
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              Monthly Owner Company Report
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Month / Year totals &amp; CSV/Excel export
+            </div>
+          </div>
+        </Link>
+        <Link
+          href="/reports/vehicles"
+          className="corporate-card kpi-card-hover p-4 flex items-center gap-3"
+        >
+          <span className="p-2 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+            <CarFront className="h-4 w-4" />
+          </span>
+          <div>
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              Vehicle-wise Fleet Report
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Daily &amp; monthly trip counts per lorry
+            </div>
+          </div>
+        </Link>
       </div>
 
       {/* Report Controls */}

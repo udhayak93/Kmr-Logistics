@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq, and } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 import { getDb } from "@/db";
-import { user, account } from "@/db/schema";
+import { user, account, session as sessionTable } from "@/db/schema";
 import { requireAdminApiSession } from "@/lib/session";
+import { normalizeRole } from "@/lib/roles";
 
 export async function PATCH(
   req: NextRequest,
@@ -28,19 +29,19 @@ export async function PATCH(
     }
 
     const name = String(body.name ?? existing.name).trim();
-    const role =
-      body.role === "admin" || body.role === "operator" || body.role === "viewer"
-        ? body.role
-        : existing.role;
+    const requestedRole =
+      body.role !== undefined ? normalizeRole(String(body.role)) : normalizeRole(existing.role);
+    const isActive =
+      body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive;
 
     if (!name) {
       return NextResponse.json({ error: "Name cannot be empty" }, { status: 400 });
     }
 
-    // Prevent removing admin role from the last remaining admin or self-demotion
-    if (id === guard.session.user.id && role !== "admin") {
+    // Prevent removing admin role or deactivating the currently signed-in admin account
+    if (id === guard.session.user.id && (requestedRole !== "admin" || !isActive)) {
       return NextResponse.json(
-        { error: "You cannot demote your own currently signed-in admin account." },
+        { error: "You cannot demote or deactivate your own currently signed-in admin account." },
         { status: 400 }
       );
     }
@@ -48,17 +49,22 @@ export async function PATCH(
     const now = new Date();
     const [updated] = await db
       .update(user)
-      .set({ name, role, updatedAt: now })
+      .set({ name, role: requestedRole, isActive, updatedAt: now })
       .where(eq(user.id, id))
       .returning({
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
+        isActive: user.isActive,
         createdAt: user.createdAt,
       });
 
-    if (body.newPassword && String(body.newPassword).length >= 8) {
+    if (!isActive) {
+      await db.delete(sessionTable).where(eq(sessionTable.userId, id));
+    }
+
+    if (body.newPassword && String(body.newPassword).length >= 6) {
       const hashed = await hashPassword(String(body.newPassword));
       await db
         .update(account)
@@ -66,12 +72,14 @@ export async function PATCH(
         .where(and(eq(account.userId, id), eq(account.providerId, "credential")));
     } else if (body.newPassword && String(body.newPassword).length > 0) {
       return NextResponse.json(
-        { error: "New password must be at least 8 characters." },
+        { error: "New password must be at least 6 characters." },
         { status: 400 }
       );
     }
 
-    return NextResponse.json({ user: updated });
+    return NextResponse.json({
+      user: { ...updated, role: normalizeRole(updated.role) },
+    });
   } catch (error) {
     console.error("Admin user PATCH error:", error);
     return NextResponse.json({ error: "Failed to update staff user" }, { status: 500 });

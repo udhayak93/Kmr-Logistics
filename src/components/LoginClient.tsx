@@ -205,7 +205,7 @@ export function LoginClient() {
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@kmrlogistics.in"
+                    placeholder="user@kmr.com"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] pl-10 pr-4 py-2.5 text-xs font-medium text-[var(--text-primary)] placeholder-slate-400 dark:placeholder-slate-500 focus:border-[#6555D9] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40"
                   />
                 </div>
@@ -225,7 +225,7 @@ export function LoginClient() {
                   <input
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={8}
+                    minLength={needsSetup ? 8 : 6}
                     autoComplete={needsSetup ? "new-password" : "current-password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

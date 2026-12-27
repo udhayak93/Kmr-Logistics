@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:seed": "dotenv -e .env.local -- node scripts/seed-users.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

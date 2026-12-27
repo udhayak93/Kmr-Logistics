@@ -23,7 +23,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ suggestions: [] });
     }
 
-    // Extract trailing 2-4 digits (handles "4567", "TN4567", "TNTN45", or full "TN20AB4567")
     const stateAndDigits = raw.match(/^([A-Z]{2,4})(\d{2,4})$/);
     const trailingDigits = raw.match(/(\d{2,4})$/);
     const digitsOnly = /^\d{2,4}$/.test(raw)
@@ -41,35 +40,49 @@ export async function GET(req: NextRequest) {
 
     const rows = await db.execute(sql`
       SELECT
-        id,
-        state_code,
-        rto_code,
-        series_code,
-        last_four,
-        vehicle_number_formatted,
-        vehicle_number_normalized,
-        driver_name,
-        contact_details,
-        belongs_to,
-        customer_id,
-        total_trips,
-        last_visit_at
-      FROM vehicles
+        v.id,
+        v.state_code,
+        v.rto_code,
+        v.series_code,
+        v.last_four,
+        v.vehicle_number_formatted,
+        v.vehicle_number_normalized,
+        v.vehicle_type,
+        v.is_active,
+        v.driver_name,
+        v.contact_details,
+        v.belongs_to,
+        v.customer_id,
+        v.current_driver_id,
+        v.total_trips,
+        v.last_visit_at,
+        c.owner_code,
+        c.name AS owner_company_name,
+        c.owner_name,
+        c.contact_phone AS owner_mobile,
+        c.is_active AS owner_is_active,
+        d.driver_code,
+        d.name AS assigned_driver_name,
+        d.mobile AS assigned_driver_mobile,
+        d.license_number AS assigned_driver_license
+      FROM vehicles v
+      LEFT JOIN customers c ON c.id = v.customer_id
+      LEFT JOIN drivers d ON d.id = v.current_driver_id
       WHERE (
-        vehicle_number_normalized LIKE ${normPattern}
-        ${digitsOnly ? sql`OR last_four LIKE ${digitPattern}` : sql``}
+        v.vehicle_number_normalized LIKE ${normPattern}
+        ${digitsOnly ? sql`OR v.last_four LIKE ${digitPattern}` : sql``}
       )
       ORDER BY
         CASE
-          WHEN vehicle_number_normalized = ${raw} THEN 0
-          WHEN ${preferredState !== ""} AND state_code = ${preferredState} AND last_four = ${digitsOnly || raw} THEN 1
-          WHEN last_four = ${digitsOnly || raw} THEN 2
-          WHEN last_four LIKE ${digitSuffix} THEN 3
-          WHEN vehicle_number_normalized LIKE ${digitSuffix} THEN 4
+          WHEN v.vehicle_number_normalized = ${raw} THEN 0
+          WHEN ${preferredState !== ""} AND v.state_code = ${preferredState} AND v.last_four = ${digitsOnly || raw} THEN 1
+          WHEN v.last_four = ${digitsOnly || raw} THEN 2
+          WHEN v.last_four LIKE ${digitSuffix} THEN 3
+          WHEN v.vehicle_number_normalized LIKE ${digitSuffix} THEN 4
           ELSE 5
         END,
-        total_trips DESC,
-        last_visit_at DESC NULLS LAST
+        v.total_trips DESC,
+        v.last_visit_at DESC NULLS LAST
       LIMIT 25
     `);
 
@@ -81,10 +94,31 @@ export async function GET(req: NextRequest) {
       lastFour: String(r.last_four),
       vehicleNumberFormatted: String(r.vehicle_number_formatted),
       vehicleNumberNormalized: String(r.vehicle_number_normalized),
-      driverName: String(r.driver_name),
-      contactDetails: String(r.contact_details),
-      belongsTo: String(r.belongs_to),
+      vehicleType: String(r.vehicle_type || "Lorry"),
+      isActive: r.is_active !== false,
       customerId: r.customer_id ? String(r.customer_id) : null,
+      ownerCode: r.owner_code ? String(r.owner_code) : "",
+      ownerCompanyName: r.owner_company_name
+        ? String(r.owner_company_name)
+        : String(r.belongs_to),
+      ownerName: r.owner_name ? String(r.owner_name) : String(r.belongs_to),
+      ownerMobile: r.owner_mobile ? String(r.owner_mobile) : "",
+      ownerIsActive: r.owner_is_active !== false,
+      belongsTo: r.owner_company_name ? String(r.owner_company_name) : String(r.belongs_to),
+      driverId: r.current_driver_id ? String(r.current_driver_id) : null,
+      driverCode: r.driver_code ? String(r.driver_code) : "",
+      driverName: r.assigned_driver_name
+        ? String(r.assigned_driver_name)
+        : String(r.driver_name),
+      driverMobile: r.assigned_driver_mobile
+        ? String(r.assigned_driver_mobile)
+        : String(r.contact_details),
+      driverLicenseNumber: r.assigned_driver_license
+        ? String(r.assigned_driver_license)
+        : "",
+      contactDetails: r.assigned_driver_mobile
+        ? String(r.assigned_driver_mobile)
+        : String(r.contact_details),
       totalTrips: Number(r.total_trips ?? 0),
       lastVisitAt: r.last_visit_at ? new Date(String(r.last_visit_at)).toISOString() : null,
     }));

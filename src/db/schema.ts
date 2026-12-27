@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   index,
   pgSequence,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -30,6 +31,16 @@ export const outTokenSerialSeq = pgSequence("out_token_serial_seq", {
   increment: 1,
 });
 
+export const ownerCodeSeq = pgSequence("owner_code_seq", {
+  startWith: 1,
+  increment: 1,
+});
+
+export const driverCodeSeq = pgSequence("driver_code_seq", {
+  startWith: 1,
+  increment: 1,
+});
+
 // ==========================================
 // Better Auth Core Tables
 // ==========================================
@@ -39,7 +50,8 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
-  role: text("role").notNull().default("operator"),
+  role: text("role").notNull().default("staff"),
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -91,18 +103,50 @@ export const customers = pgTable(
   "customers",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    ownerCode: text("owner_code"),
     name: text("name").notNull(),
+    ownerName: text("owner_name"),
     normalizedName: text("normalized_name").notNull(),
     contactPhone: text("contact_phone"),
+    alternatePhone: text("alternate_phone"),
     companyType: text("company_type").notNull().default("COMPANY"),
+    gstNumber: text("gst_number"),
     address: text("address"),
     notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("customers_normalized_name_idx").on(table.normalizedName),
+    uniqueIndex("customers_owner_code_idx").on(table.ownerCode),
     index("customers_name_idx").on(table.name),
+    index("customers_active_idx").on(table.isActive),
+  ]
+);
+
+export const drivers = pgTable(
+  "drivers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    driverCode: text("driver_code").notNull(),
+    name: text("name").notNull(),
+    mobile: text("mobile").notNull(),
+    licenseNumber: text("license_number"),
+    assignedVehicleId: uuid("assigned_vehicle_id").references(
+      (): AnyPgColumn => vehicles.id,
+      { onDelete: "set null" }
+    ),
+    isActive: boolean("is_active").notNull().default(true),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("drivers_code_idx").on(table.driverCode),
+    index("drivers_name_idx").on(table.name),
+    index("drivers_mobile_idx").on(table.mobile),
+    index("drivers_vehicle_idx").on(table.assignedVehicleId),
   ]
 );
 
@@ -116,10 +160,18 @@ export const vehicles = pgTable(
     lastFour: text("last_four").notNull(),
     vehicleNumberFormatted: text("vehicle_number_formatted").notNull(),
     vehicleNumberNormalized: text("vehicle_number_normalized").notNull(),
+    vehicleType: text("vehicle_type").notNull().default("Lorry"),
+    capacityTons: text("capacity_tons"),
+    notes: text("notes"),
+    currentDriverId: uuid("current_driver_id").references(
+      (): AnyPgColumn => drivers.id,
+      { onDelete: "set null" }
+    ),
     driverName: text("driver_name").notNull(),
     contactDetails: text("contact_details").notNull(),
     belongsTo: text("belongs_to").notNull(),
     customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    isActive: boolean("is_active").notNull().default(true),
     totalTrips: integer("total_trips").notNull().default(0),
     lastVisitAt: timestamp("last_visit_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -129,6 +181,7 @@ export const vehicles = pgTable(
     uniqueIndex("vehicles_normalized_idx").on(table.vehicleNumberNormalized),
     index("vehicles_last_four_idx").on(table.lastFour),
     index("vehicles_customer_idx").on(table.customerId),
+    index("vehicles_driver_idx").on(table.currentDriverId),
   ]
 );
 
@@ -142,11 +195,22 @@ export const trips = pgTable(
       .notNull()
       .references(() => vehicles.id, { onDelete: "restrict" }),
     customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    driverId: uuid("driver_id").references(() => drivers.id, { onDelete: "set null" }),
     tripNumber: integer("trip_number").notNull(),
+    tripDate: text("trip_date"),
     vehicleNumberFormatted: text("vehicle_number_formatted").notNull(),
+    vehicleType: text("vehicle_type"),
+    driverCodeSnapshot: text("driver_code_snapshot"),
     driverName: text("driver_name").notNull(),
     contactDetails: text("contact_details").notNull(),
+    ownerCodeSnapshot: text("owner_code_snapshot"),
     belongsTo: text("belongs_to").notNull(),
+    ownerName: text("owner_name"),
+    ownerMobile: text("owner_mobile"),
+    startingLocation: text("starting_location"),
+    destination: text("destination"),
+    cargoDetails: text("cargo_details"),
+    remarks: text("remarks"),
     paymentType: text("payment_type").notNull(), // 'CASH' | 'CREDIT'
     amount: numeric("amount", { precision: 12, scale: 2 }).notNull().default("0.00"),
     status: text("status").notNull().default("ENTERED"), // 'ENTERED' | 'LOADED' | 'EXITED'
@@ -162,7 +226,9 @@ export const trips = pgTable(
     uniqueIndex("trips_vehicle_trip_number_idx").on(table.vehicleId, table.tripNumber),
     uniqueIndex("trips_idempotency_key_idx").on(table.idempotencyKey),
     index("trips_entry_at_idx").on(table.entryAt),
+    index("trips_trip_date_idx").on(table.tripDate),
     index("trips_customer_idx").on(table.customerId),
+    index("trips_driver_idx").on(table.driverId),
     index("trips_payment_type_idx").on(table.paymentType),
   ]
 );
@@ -269,10 +335,22 @@ export const customersRelations = relations(customers, ({ many }) => ({
   payments: many(payments),
 }));
 
+export const driversRelations = relations(drivers, ({ one, many }) => ({
+  assignedVehicle: one(vehicles, {
+    fields: [drivers.assignedVehicleId],
+    references: [vehicles.id],
+  }),
+  trips: many(trips),
+}));
+
 export const vehiclesRelations = relations(vehicles, ({ one, many }) => ({
   customer: one(customers, {
     fields: [vehicles.customerId],
     references: [customers.id],
+  }),
+  currentDriver: one(drivers, {
+    fields: [vehicles.currentDriverId],
+    references: [drivers.id],
   }),
   trips: many(trips),
   tokens: many(tokens),
@@ -287,6 +365,10 @@ export const tripsRelations = relations(trips, ({ one, many }) => ({
   customer: one(customers, {
     fields: [trips.customerId],
     references: [customers.id],
+  }),
+  driver: one(drivers, {
+    fields: [trips.driverId],
+    references: [drivers.id],
   }),
   tokens: many(tokens),
   payment: one(payments, {

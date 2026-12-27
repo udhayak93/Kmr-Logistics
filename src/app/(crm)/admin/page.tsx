@@ -2,13 +2,14 @@ import React, { Suspense } from "react";
 import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { requireServerSession } from "@/lib/session";
+import { isAdminRole } from "@/lib/roles";
 import { AdminPanelClient } from "@/components/AdminPanelClient";
 
 async function AdminPanelGate() {
   const session = await requireServerSession();
-  const role = (session.user as { role?: string }).role || "operator";
+  const role = (session.user as { role?: string }).role;
 
-  if (role !== "admin") {
+  if (!isAdminRole(role)) {
     return (
       <div className="max-w-lg mx-auto my-16 corporate-card p-8 text-center space-y-4">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-500">
