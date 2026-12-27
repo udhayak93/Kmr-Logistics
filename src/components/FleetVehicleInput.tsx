@@ -248,12 +248,15 @@ export function FleetVehicleInput({
             STATE
           </span>
           <div className="relative flex items-center">
+            <span className="inline-flex items-center gap-1 text-sm font-black tracking-wide text-[#6555D9] dark:text-[#A599FF] pointer-events-none select-none">
+              <span>{stateCode}</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </span>
             <select
               value={stateCode}
               onChange={(e) => handleStateChange(e.target.value)}
               aria-label="State Registration Prefix"
-              className="appearance-none bg-transparent pr-4 text-sm font-black tracking-wide text-[#6555D9] dark:text-[#A599FF] cursor-pointer focus:outline-none"
-              style={{ WebkitAppearance: "none", appearance: "none" }}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             >
               {STATE_PREFIXES.map((s) => (
                 <option
@@ -265,7 +268,6 @@ export function FleetVehicleInput({
                 </option>
               ))}
             </select>
-            <ChevronDown className="h-3.5 w-3.5 text-[#6555D9] dark:text-[#A599FF] pointer-events-none absolute right-0" />
           </div>
         </div>
 
