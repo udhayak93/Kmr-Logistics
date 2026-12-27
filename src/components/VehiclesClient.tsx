@@ -15,7 +15,7 @@ import {
   AlertCircle,
   Loader2,
 } from "lucide-react";
-import { STATE_PREFIXES } from "@/lib/vehicle";
+import { useRegistrationStates } from "@/lib/use-registration-states";
 import { formatINR, formatISTDateTime } from "@/lib/ist";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { TokenPrintModal, PrintableTokenData } from "./TokenPrintModal";
@@ -64,6 +64,7 @@ function VehiclesInner() {
   const searchParams = useSearchParams();
   const initialId = searchParams.get("id");
   const revealRef = usePageReveal([]);
+  const { states: activeStates } = useRegistrationStates(false);
 
   const [q, setQ] = useState("");
   const [stateFilter, setStateFilter] = useState("ALL");
@@ -261,9 +262,9 @@ function VehiclesInner() {
           aria-label="Filter by State"
         >
           <option value="ALL">All States</option>
-          {STATE_PREFIXES.map((s) => (
+          {activeStates.map((s) => (
             <option key={s.code} value={s.code}>
-              {s.name}
+              {s.name} ({s.code})
             </option>
           ))}
         </select>

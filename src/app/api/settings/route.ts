@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
-import { appSettings } from "@/db/schema";
+import { appSettings, registrationStates } from "@/db/schema";
 import { requireApiSession } from "@/lib/session";
 
 export async function GET() {
@@ -42,10 +42,31 @@ export async function PATCH(req: NextRequest) {
     const db = getDb();
     const body = await req.json();
 
-    const defaultStatePrefix = String(body.defaultStatePrefix || "TN")
-      .toUpperCase()
-      .replace(/[^A-Z]/g, "")
-      .slice(0, 3) || "TN";
+    const defaultStatePrefix =
+      String(body.defaultStatePrefix || "TN")
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 3) || "TN";
+
+    // Ensure selected default state is an active configured state
+    const [validState] = await db
+      .select({ code: registrationStates.code })
+      .from(registrationStates)
+      .where(
+        and(
+          eq(registrationStates.code, defaultStatePrefix),
+          eq(registrationStates.isActive, true)
+        )
+      )
+      .limit(1);
+
+    if (!validState) {
+      return NextResponse.json(
+        { error: `State "${defaultStatePrefix}" is not an active registration state.` },
+        { status: 400 }
+      );
+    }
+
     const defaultCashAmount = Math.max(0, Number(body.defaultCashAmount ?? 0)).toFixed(2);
     const defaultCreditAmount = Math.max(0, Number(body.defaultCreditAmount ?? 0)).toFixed(2);
     const tokenFooterText =

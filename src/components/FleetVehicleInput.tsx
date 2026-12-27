@@ -3,10 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { QrCode, ChevronDown, CheckCircle2, Sparkles, History, Loader2 } from "lucide-react";
 import {
-  STATE_PREFIXES,
   parsePartialVehicleInput,
   parseVehicleNumber,
 } from "@/lib/vehicle";
+import { useRegistrationStates } from "@/lib/use-registration-states";
 import { animatePanelIn } from "@/lib/gsap-utils";
 import { formatISTDate } from "@/lib/ist";
 import { VehiclePlateBadge } from "./VehiclePlateBadge";
@@ -67,6 +67,19 @@ export function FleetVehicleInput({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { states: activeStates } = useRegistrationStates(false);
+
+  // Preserve current stateCode in dropdown if editing an older record whose state was later deactivated
+  const stateOptions = React.useMemo(() => {
+    if (activeStates.length === 0) {
+      return stateCode ? [{ code: stateCode, name: stateCode }] : [];
+    }
+    const exists = activeStates.some((s) => s.code === stateCode);
+    if (!exists && stateCode) {
+      return [...activeStates, { code: stateCode, name: `${stateCode} (Historical)` }];
+    }
+    return activeStates;
+  }, [activeStates, stateCode]);
 
   const [rawText, setRawText] = useState(() =>
     buildTextFromProps(stateCode, rtoCode, seriesCode, lastFour)
@@ -103,7 +116,7 @@ export function FleetVehicleInput({
   useEffect(() => {
     if (!lookupEnabled) return;
     const clean = rawText.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const isBareState = STATE_PREFIXES.some((s) => s.code === clean);
+    const isBareState = stateOptions.some((s) => s.code === clean);
 
     if (clean.length < 2 || isBareState) {
       const t = setTimeout(() => {
@@ -138,7 +151,7 @@ export function FleetVehicleInput({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [lookupEnabled, rawText, stateCode, selectedVehicle]);
+  }, [lookupEnabled, rawText, stateCode, selectedVehicle, stateOptions]);
 
   useEffect(() => {
     if (dropdownOpen && dropdownRef.current) {
@@ -158,7 +171,7 @@ export function FleetVehicleInput({
 
   const handleStateChange = (nextState: string) => {
     const cleaned = rawText.toUpperCase().trimStart();
-    const matchedPrefix = STATE_PREFIXES.find((s) =>
+    const matchedPrefix = stateOptions.find((s) =>
       cleaned.startsWith(s.code)
     )?.code;
     const rest = matchedPrefix ? cleaned.slice(matchedPrefix.length).trimStart() : cleaned;
@@ -179,7 +192,7 @@ export function FleetVehicleInput({
     setRawText(upper);
 
     const parsed = parsePartialVehicleInput(upper, stateCode);
-    const matchedKnownState = STATE_PREFIXES.find((s) => s.code === parsed.stateCode)?.code;
+    const matchedKnownState = stateOptions.find((s) => s.code === parsed.stateCode)?.code;
     onChangeParts({
       stateCode: matchedKnownState || stateCode,
       rtoCode: parsed.rtoCode,
@@ -258,13 +271,13 @@ export function FleetVehicleInput({
               aria-label="State Registration Prefix"
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             >
-              {STATE_PREFIXES.map((s) => (
+              {stateOptions.map((s) => (
                 <option
                   key={s.code}
                   value={s.code}
                   className="bg-white dark:bg-[#131C31] text-slate-900 dark:text-white"
                 >
-                  {s.code}
+                  {s.code} — {s.name}
                 </option>
               ))}
             </select>

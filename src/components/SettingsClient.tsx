@@ -9,11 +9,21 @@ import {
   AlertCircle,
   Loader2,
   Shield,
+  MapPin,
+  Plus,
+  Edit3,
+  Trash2,
+  Power,
+  Star,
+  X,
 } from "lucide-react";
-import { STATE_PREFIXES } from "@/lib/vehicle";
 import { authClient } from "@/lib/auth-client";
 import { usePageReveal } from "@/lib/gsap-utils";
 import { formatISTDateTime } from "@/lib/ist";
+import {
+  useRegistrationStates,
+  RegistrationStateItem,
+} from "@/lib/use-registration-states";
 
 interface StaffUser {
   id: string;
@@ -25,6 +35,13 @@ interface StaffUser {
 
 export function SettingsClient({ currentUserRole }: { currentUserRole: string }) {
   const revealRef = usePageReveal([]);
+  const isAdmin = currentUserRole === "admin";
+  const {
+    states: allStates,
+    refresh: refreshStates,
+  } = useRegistrationStates(isAdmin);
+
+  const activeStates = allStates.filter((s) => s.isActive);
 
   // Operations defaults
   const [defaultStatePrefix, setDefaultStatePrefix] = useState("TN");
@@ -34,7 +51,19 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
     "Authorized Gate Pass • KMR LOGISTICS, Uthukottai"
   );
   const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
+  const [settingsMsg, setSettingsMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  // Admin state management
+  const [newStateCode, setNewStateCode] = useState("");
+  const [newStateName, setNewStateName] = useState("");
+  const [addingState, setAddingState] = useState(false);
+  const [stateMsg, setStateMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [editingState, setEditingState] = useState<RegistrationStateItem | null>(null);
+  const [editCode, setEditCode] = useState("");
+  const [editName, setEditName] = useState("");
+  const [savingEditState, setSavingEditState] = useState(false);
 
   // Staff list & creation
   const [users, setUsers] = useState<StaffUser[]>([]);
@@ -90,11 +119,141 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
           tokenFooterText,
         }),
       });
-      if (res.ok) {
-        setSettingsMsg("Operational defaults saved successfully.");
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save defaults");
       }
+      setSettingsMsg({ type: "ok", text: "Operational defaults saved successfully." });
+      void refreshStates();
+    } catch (err) {
+      setSettingsMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to save defaults",
+      });
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleAddState = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddingState(true);
+    setStateMsg(null);
+    try {
+      const res = await fetch("/api/admin/states", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: newStateCode,
+          name: newStateName,
+          isActive: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to add state");
+      setNewStateCode("");
+      setNewStateName("");
+      setStateMsg({
+        type: "ok",
+        text: `Added ${data.state.name} (${data.state.code}) to active registration states.`,
+      });
+      await refreshStates();
+    } catch (err) {
+      setStateMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to add state",
+      });
+    } finally {
+      setAddingState(false);
+    }
+  };
+
+  const handleToggleStateActive = async (st: RegistrationStateItem) => {
+    setStateMsg(null);
+    try {
+      const res = await fetch(`/api/admin/states/${st.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !st.isActive }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update state status");
+      setStateMsg({
+        type: "ok",
+        text: `${st.name} (${st.code}) is now ${!st.isActive ? "active" : "inactive"}.`,
+      });
+      await refreshStates();
+    } catch (err) {
+      setStateMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to update state",
+      });
+    }
+  };
+
+  const handleSetDefaultState = async (st: RegistrationStateItem) => {
+    setStateMsg(null);
+    try {
+      const res = await fetch(`/api/admin/states/${st.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: true, setAsDefault: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to set default state");
+      setDefaultStatePrefix(st.code);
+      setStateMsg({
+        type: "ok",
+        text: `${st.name} (${st.code}) set as Default Registration State.`,
+      });
+      await refreshStates();
+    } catch (err) {
+      setStateMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to set default state",
+      });
+    }
+  };
+
+  const handleSaveEditState = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingState) return;
+    setSavingEditState(true);
+    setStateMsg(null);
+    try {
+      const res = await fetch(`/api/admin/states/${editingState.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: editCode, name: editName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update state");
+      setEditingState(null);
+      setStateMsg({ type: "ok", text: `Updated ${data.state.name} (${data.state.code}).` });
+      await refreshStates();
+    } catch (err) {
+      setStateMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to update state",
+      });
+    } finally {
+      setSavingEditState(false);
+    }
+  };
+
+  const handleDeleteState = async (st: RegistrationStateItem) => {
+    setStateMsg(null);
+    try {
+      const res = await fetch(`/api/admin/states/${st.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to remove state");
+      setStateMsg({ type: "ok", text: `Removed ${st.name} (${st.code}).` });
+      await refreshStates();
+    } catch (err) {
+      setStateMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to remove state",
+      });
     }
   };
 
@@ -167,7 +326,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
           System Settings
         </h1>
         <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Configure KMR LOGISTICS dispatch defaults, staff access control, and account security.
+          Configure KMR LOGISTICS dispatch defaults, active registration states, staff access, and account security.
         </p>
       </div>
 
@@ -180,9 +339,19 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
         >
           <h2 className="text-sm font-semibold">Operational Defaults</h2>
           {settingsMsg && (
-            <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{settingsMsg}</span>
+            <div
+              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                settingsMsg.type === "ok"
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                  : "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300"
+              }`}
+            >
+              {settingsMsg.type === "ok" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{settingsMsg.text}</span>
             </div>
           )}
 
@@ -193,12 +362,19 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
               onChange={(e) => setDefaultStatePrefix(e.target.value)}
               className="w-full corporate-input px-3 py-2 text-sm"
             >
-              {STATE_PREFIXES.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.name}
-                </option>
-              ))}
+              {activeStates.length === 0 ? (
+                <option value={defaultStatePrefix}>{defaultStatePrefix}</option>
+              ) : (
+                activeStates.map((s) => (
+                  <option key={s.id} value={s.code}>
+                    {s.name} ({s.code})
+                  </option>
+                ))
+              )}
             </select>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Preselected automatically on New Entry and vehicle registration forms.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -239,7 +415,11 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
             disabled={savingSettings}
             className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
           >
-            {savingSettings ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {savingSettings ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
             <span>Save Defaults</span>
           </button>
         </form>
@@ -306,6 +486,186 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
         </form>
       </div>
 
+      {/* Admin-Only Registration States Management */}
+      {isAdmin && (
+        <div data-gsap="fade-up" className="corporate-card p-5 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-[#6555D9] dark:text-[#A599FF]" />
+              <h2 className="text-sm font-semibold">Registration States Management</h2>
+              <span className="rounded-full border border-[#12A89A]/35 bg-[#12A89A]/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0E8378] dark:text-[#4AE0D2]">
+                ADMIN ONLY
+              </span>
+            </div>
+            <span className="text-xs text-[var(--text-muted)]">
+              {activeStates.length} active • {allStates.length} total configured
+            </span>
+          </div>
+
+          {stateMsg && (
+            <div
+              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                stateMsg.type === "ok"
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                  : "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300"
+              }`}
+            >
+              {stateMsg.type === "ok" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{stateMsg.text}</span>
+            </div>
+          )}
+
+          {/* Add State Form */}
+          <form
+            onSubmit={handleAddState}
+            className="p-4 rounded-xl bg-[var(--bg-surface-muted)]/60 border border-[var(--border-subtle)] space-y-3"
+          >
+            <div className="text-xs font-semibold flex items-center gap-1.5">
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add New Registration State</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-3">
+                <input
+                  type="text"
+                  required
+                  maxLength={3}
+                  value={newStateCode}
+                  onChange={(e) =>
+                    setNewStateCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))
+                  }
+                  placeholder="Code (e.g. KA)"
+                  className="w-full corporate-input px-3 py-2 text-xs font-mono font-bold uppercase"
+                />
+              </div>
+              <div className="sm:col-span-6">
+                <input
+                  type="text"
+                  required
+                  value={newStateName}
+                  onChange={(e) => setNewStateName(e.target.value)}
+                  placeholder="State Name (e.g. Karnataka)"
+                  className="w-full corporate-input px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <button
+                  type="submit"
+                  disabled={addingState}
+                  className="w-full fg-btn-primary inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  {addingState ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Add State</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* States List */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
+                  <th className="py-2.5 px-3">Code</th>
+                  <th className="py-2.5 px-3">State Name</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {allStates.map((st) => {
+                  const isDefault = st.code === defaultStatePrefix;
+                  return (
+                    <tr key={st.id} className="hover:bg-[var(--bg-surface-muted)]/30">
+                      <td className="py-2.5 px-3 font-mono font-black text-[#6555D9] dark:text-[#A599FF]">
+                        {st.code}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold">
+                        <span>{st.name}</span>
+                        {isDefault && (
+                          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#6555D9]/15 border border-[#6555D9]/35 px-2 py-0.5 text-[10px] font-bold text-[#6555D9] dark:text-[#A599FF]">
+                            <Star className="h-2.5 w-2.5 fill-current" />
+                            DEFAULT
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            st.isActive
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                              : "bg-slate-500/15 text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
+                          {st.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                        {!isDefault && st.isActive && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetDefaultState(st)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]"
+                          >
+                            <Star className="h-3 w-3" />
+                            <span>Set Default</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingState(st);
+                            setEditCode(st.code);
+                            setEditName(st.name);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDefault}
+                          onClick={() => handleToggleStateActive(st)}
+                          title={
+                            isDefault
+                              ? "Change Default Registration State before deactivating"
+                              : st.isActive
+                                ? "Deactivate state"
+                                : "Activate state"
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] disabled:opacity-40"
+                        >
+                          <Power className="h-3 w-3" />
+                          <span>{st.isActive ? "Deactivate" : "Activate"}</span>
+                        </button>
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteState(st)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-500/40 text-red-500 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Staff Access Control */}
       <div data-gsap="fade-up" className="corporate-card p-5 space-y-5">
         <div className="flex items-center justify-between">
@@ -316,7 +676,7 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
           <span className="text-xs text-[var(--text-muted)]">{users.length} active users</span>
         </div>
 
-        {currentUserRole === "admin" && (
+        {isAdmin && (
           <form
             onSubmit={handleCreateUser}
             className="p-4 rounded-xl bg-[var(--bg-surface-muted)]/60 border border-[var(--border-subtle)] space-y-3"
@@ -417,6 +777,70 @@ export function SettingsClient({ currentUserRole }: { currentUserRole: string })
           </table>
         </div>
       </div>
+
+      {/* Edit State Modal */}
+      {editingState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
+          <div
+            style={{ backgroundColor: "var(--bg-surface-solid)" }}
+            className="w-full max-w-sm corporate-card overflow-hidden"
+          >
+            <div className="h-1 w-full fg-prism-bar" />
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
+              <h3 className="text-sm font-bold">Edit State</h3>
+              <button
+                type="button"
+                onClick={() => setEditingState(null)}
+                className="p-1 rounded-lg text-[var(--text-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditState} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">State Code</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={3}
+                  value={editCode}
+                  onChange={(e) =>
+                    setEditCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))
+                  }
+                  className="w-full corporate-input px-3 py-2 font-mono font-bold uppercase"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">State Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full corporate-input px-3 py-2"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingState(null)}
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-strong)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditState}
+                  className="fg-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-bold"
+                >
+                  {savingEditState && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Save</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

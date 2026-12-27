@@ -1,22 +1,3 @@
-export const STATE_PREFIXES = [
-  { code: "TN", name: "Tamil Nadu (TN)" },
-  { code: "AP", name: "Andhra Pradesh (AP)" },
-  { code: "KA", name: "Karnataka (KA)" },
-  { code: "KL", name: "Kerala (KL)" },
-  { code: "TS", name: "Telangana (TS)" },
-  { code: "PY", name: "Puducherry (PY)" },
-  { code: "MH", name: "Maharashtra (MH)" },
-  { code: "GA", name: "Goa (GA)" },
-  { code: "OD", name: "Odisha (OD)" },
-  { code: "DL", name: "Delhi (DL)" },
-  { code: "GJ", name: "Gujarat (GJ)" },
-  { code: "RJ", name: "Rajasthan (RJ)" },
-  { code: "MP", name: "Madhya Pradesh (MP)" },
-  { code: "UP", name: "Uttar Pradesh (UP)" },
-  { code: "HR", name: "Haryana (HR)" },
-  { code: "WB", name: "West Bengal (WB)" },
-] as const;
-
 export interface VehicleParts {
   stateCode: string;
   rtoCode: string;

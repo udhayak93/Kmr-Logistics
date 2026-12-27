@@ -1,13 +1,13 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./index";
-import { appSettings } from "./schema";
+import { appSettings, registrationStates } from "./schema";
 
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 
 /**
- * Ensures PostgreSQL monotonic sequences and default settings row exist.
- * Safe to call repeatedly across cold starts.
+ * Ensures PostgreSQL monotonic sequences, default settings row,
+ * and initial registration states (Tamil Nadu and Andhra Pradesh) exist.
  */
 export async function ensureDatabaseReady(): Promise<void> {
   if (initialized) return;
@@ -30,6 +30,20 @@ export async function ensureDatabaseReady(): Promise<void> {
           tokenFooterText: "Authorized Gate Pass • KMR LOGISTICS, Uthukottai",
         })
         .onConflictDoNothing({ target: appSettings.id });
+
+      // Seed ONLY Tamil Nadu (default) and Andhra Pradesh when no states exist yet
+      const stateCountRes = await db.execute(
+        sql`SELECT COUNT(*)::int AS cnt FROM registration_states`
+      );
+      if (Number(stateCountRes.rows[0]?.cnt ?? 0) === 0) {
+        await db
+          .insert(registrationStates)
+          .values([
+            { code: "TN", name: "Tamil Nadu", isActive: true, sortOrder: 1 },
+            { code: "AP", name: "Andhra Pradesh", isActive: true, sortOrder: 2 },
+          ])
+          .onConflictDoNothing({ target: registrationStates.code });
+      }
 
       initialized = true;
     })().catch((err) => {
