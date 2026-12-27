@@ -23,10 +23,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ suggestions: [] });
     }
 
-    // Handle "TN4567" (default state prefix + last 2-4 digits) as well as pure digits "4567" or full plate "TN20AB4567"
-    const stateAndDigits = raw.match(/^([A-Z]{2})(\d{2,4})$/);
-    const digitsOnly = /^\d{2,4}$/.test(raw) ? raw : stateAndDigits ? stateAndDigits[2] : "";
-    const preferredState = state || (stateAndDigits ? stateAndDigits[1] : "");
+    // Extract trailing 2-4 digits (handles "4567", "TN4567", "TNTN45", or full "TN20AB4567")
+    const stateAndDigits = raw.match(/^([A-Z]{2,4})(\d{2,4})$/);
+    const trailingDigits = raw.match(/(\d{2,4})$/);
+    const digitsOnly = /^\d{2,4}$/.test(raw)
+      ? raw
+      : stateAndDigits
+        ? stateAndDigits[2]
+        : trailingDigits
+          ? trailingDigits[1]
+          : "";
+    const preferredState = state || (stateAndDigits ? stateAndDigits[1].slice(0, 2) : "");
 
     const normPattern = `%${raw}%`;
     const digitPattern = digitsOnly ? `%${digitsOnly}%` : normPattern;
