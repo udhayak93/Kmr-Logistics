@@ -7,7 +7,7 @@ import { requireApiSession } from "@/lib/session";
 import { getISTDateString, getISTDayBounds } from "@/lib/ist";
 
 function dateRange(date: string, month: string) {
-  if (/^\\d{4}-\\d{2}$/.test(month)) {
+  if (/^\d{4}-\d{2}$/.test(month)) {
     const [year, mon] = month.split("-").map(Number);
     const nextYear = mon === 12 ? year + 1 : year;
     const nextMonth = mon === 12 ? 1 : mon + 1;
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
     if (!/^[0-9a-f-]{36}$/i.test(vehicleId)) {
       return NextResponse.json({ error: "Select a valid vehicle" }, { status: 400 });
     }
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return NextResponse.json({ error: "Enter a valid trip date" }, { status: 400 });
     }
     if (!Number.isSafeInteger(startKm) || !Number.isSafeInteger(endKm) || startKm < 0 || endKm < startKm) {
