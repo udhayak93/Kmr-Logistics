@@ -3,7 +3,7 @@ import { eq, desc, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
 import { vehicles, trips, tokens, payments, customers } from "@/db/schema";
-import { requireApiSession } from "@/lib/session";
+import { requireApiSession, requireOperatorApiSession } from "@/lib/session";
 import { buildVehicleParts, normalizeName, validateVehicleParts } from "@/lib/vehicle";
 
 export async function GET(
@@ -105,9 +105,12 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const access = await requireOperatorApiSession();
+  if (!access.session) {
+    return NextResponse.json(
+      { error: access.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: access.status }
+    );
   }
 
   try {
