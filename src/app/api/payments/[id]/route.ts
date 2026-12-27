@@ -3,15 +3,18 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ensureDatabaseReady } from "@/db/bootstrap";
 import { payments, trips, tokens } from "@/db/schema";
-import { requireApiSession } from "@/lib/session";
+import { requireApiSession, requireOperatorApiSession } from "@/lib/session";
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const access = await requireOperatorApiSession();
+  if (!access.session) {
+    return NextResponse.json(
+      { error: access.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: access.status }
+    );
   }
 
   try {
