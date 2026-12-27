@@ -25,6 +25,18 @@ export async function requireApiSession() {
   return session;
 }
 
+export async function requireOperatorApiSession() {
+  const session = await getServerSession();
+  if (!session) {
+    return { status: 401 as const, session: null };
+  }
+  const role = (session.user as { role?: string }).role;
+  if (role !== "admin" && role !== "operator") {
+    return { status: 403 as const, session: null };
+  }
+  return { status: 200 as const, session };
+}
+
 export async function requireAdminApiSession() {
   const session = await getServerSession();
   if (!session) {

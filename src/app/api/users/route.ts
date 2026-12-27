@@ -3,12 +3,15 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
 import { auth } from "@/lib/auth";
-import { requireApiSession } from "@/lib/session";
+import { requireAdminApiSession } from "@/lib/session";
 
 export async function GET() {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const access = await requireAdminApiSession();
+  if (!access.session) {
+    return NextResponse.json(
+      { error: access.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: access.status }
+    );
   }
 
   try {
@@ -32,15 +35,11 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireApiSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if ((session.user as { role?: string }).role !== "admin") {
+  const access = await requireAdminApiSession();
+  if (!access.session) {
     return NextResponse.json(
-      { error: "Only administrators can create staff accounts." },
-      { status: 403 }
+      { error: access.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: access.status }
     );
   }
 
@@ -51,9 +50,9 @@ export async function POST(req: NextRequest) {
     const password = String(body.password || "");
     const role = body.role === "admin" ? "admin" : body.role === "viewer" ? "viewer" : "operator";
 
-    if (!name || !email || password.length < 8) {
+    if (!name || !email || password.length < 12) {
       return NextResponse.json(
-        { error: "Name, valid email, and password (min 8 chars) are required." },
+        { error: "Name, valid email, and password (min 12 chars) are required." },
         { status: 400 }
       );
     }
