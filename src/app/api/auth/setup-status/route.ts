@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { PoolClient } from "pg";
 import { eq, sql } from "drizzle-orm";
 import { getDb, getPool } from "@/db";
 import { user } from "@/db/schema";
@@ -21,7 +22,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  let lockClient: Awaited<ReturnType<ReturnType<typeof getPool>["connect"]>> | null = null;
+  let lockClient: PoolClient | null = null;
   let lockAcquired = false;
 
   try {
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     // A session-level advisory lock serializes first-admin attempts across
     // server instances while Better Auth performs its own database writes.
     lockClient = await getPool().connect();
-    await lockClient.query("SELECT pg_advisory_lock($1)", [FIRST_ADMIN_LOCK_ID]);
+    await lockClient.query("SELECT pg_advisory_lock($1::bigint)", [FIRST_ADMIN_LOCK_ID]);
     lockAcquired = true;
 
     const countResult = await lockClient.query('SELECT COUNT(*)::int AS count FROM "user"');
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
     if (lockClient) {
       if (lockAcquired) {
         try {
-          await lockClient.query("SELECT pg_advisory_unlock($1)", [FIRST_ADMIN_LOCK_ID]);
+          await lockClient.query("SELECT pg_advisory_unlock($1::bigint)", [FIRST_ADMIN_LOCK_ID]);
         } catch (unlockError) {
           console.error("First-admin lock release error:", unlockError);
         }
