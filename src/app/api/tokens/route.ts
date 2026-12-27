@@ -149,7 +149,7 @@ export async function POST(req: NextRequest) {
     const result = await issueTokenForTrip({
       tripId,
       tokenType,
-      userId: session.user.id,
+      userId: access.session.user.id,
     });
 
     return NextResponse.json(result, { status: result.alreadyExisted ? 200 : 201 });
