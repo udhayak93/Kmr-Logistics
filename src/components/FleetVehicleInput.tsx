@@ -125,13 +125,13 @@ export function FleetVehicleInput({
         <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Vehicle Number (FleetGate Instant Lookup)
         </label>
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-72">
           <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={quickQuery}
             onChange={(e) => setQuickQuery(e.target.value.toUpperCase())}
-            placeholder="Quick search last 4 digits (e.g. 4567)"
+            placeholder="Search last 4 digits (4567)"
             className="w-full corporate-input pl-8 pr-3 py-1.5 text-xs font-mono"
             aria-label="Quick search existing vehicle by last 4 digits"
           />
