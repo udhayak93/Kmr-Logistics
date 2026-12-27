@@ -17,6 +17,11 @@ export async function ensureDatabaseReady(): Promise<void> {
       await db.execute(sql`CREATE SEQUENCE IF NOT EXISTS trip_serial_seq START WITH 1 INCREMENT BY 1 NO CYCLE`);
       await db.execute(sql`CREATE SEQUENCE IF NOT EXISTS load_token_serial_seq START WITH 1 INCREMENT BY 1 NO CYCLE`);
       await db.execute(sql`CREATE SEQUENCE IF NOT EXISTS out_token_serial_seq START WITH 1 INCREMENT BY 1 NO CYCLE`);
+      // Additive fleet-trip fields; safe for existing production databases.
+      await db.execute(sql`ALTER TABLE trips ADD COLUMN IF NOT EXISTS start_km integer`);
+      await db.execute(sql`ALTER TABLE trips ADD COLUMN IF NOT EXISTS end_km integer`);
+      await db.execute(sql`ALTER TABLE trips ADD COLUMN IF NOT EXISTS from_location text`);
+      await db.execute(sql`ALTER TABLE trips ADD COLUMN IF NOT EXISTS to_location text`);
 
       await db
         .insert(appSettings)
